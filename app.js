@@ -60,8 +60,12 @@
 
   /* ---------- Tooltips flotantes ---------- */
   const tipEl = $("floating-tooltip");
+  let activeTipTarget = null;
+  let lastPointerType = "mouse";
+
   function showTip(target, text) {
     if (!text) return;
+    activeTipTarget = target;
     tipEl.textContent = text;
     tipEl.style.opacity = "1";
     const rect = target.getBoundingClientRect();
@@ -73,20 +77,44 @@
     tipEl.style.left = `${left}px`;
     tipEl.style.top = `${top}px`;
   }
-  function hideTip() { tipEl.style.opacity = "0"; }
+  function hideTip() {
+    tipEl.style.opacity = "0";
+    activeTipTarget = null;
+  }
 
-  document.addEventListener("mouseover", (e) => {
+  document.addEventListener("pointerover", (e) => {
+    if (e.pointerType && e.pointerType !== "mouse") return;
     const el = e.target.closest("[data-tip]");
     if (el) showTip(el, el.getAttribute("data-tip"));
   });
-  document.addEventListener("mouseout", (e) => {
-    if (e.target.closest("[data-tip]")) hideTip();
+  document.addEventListener("pointerout", (e) => {
+    if (e.pointerType && e.pointerType !== "mouse") return;
+    const el = e.target.closest("[data-tip]");
+    if (el && el === activeTipTarget) hideTip();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    lastPointerType = e.pointerType || "mouse";
+    if (lastPointerType === "mouse") return;
+    const prevTarget = activeTipTarget;
+    const el = e.target.closest("[data-tip]");
+    if (prevTarget) hideTip();
+    if (el && !el.classList.contains("inst-card") && el !== prevTarget) {
+      showTip(el, el.getAttribute("data-tip"));
+    }
   });
   document.addEventListener("focusin", (e) => {
+    if (lastPointerType === "touch") return;
     const el = e.target.closest("[data-tip]");
-    if (el) showTip(el, el.getAttribute("data-tip"));
+    if (el && typeof el.matches === "function" && el.matches(":focus-visible")) {
+      showTip(el, el.getAttribute("data-tip"));
+    }
   });
   document.addEventListener("focusout", hideTip);
+  window.addEventListener("scroll", hideTip, { passive: true });
+  document.addEventListener("scroll", hideTip, { capture: true, passive: true });
+  window.addEventListener("touchmove", hideTip, { passive: true });
+  window.addEventListener("resize", hideTip, { passive: true });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip(); });
 
   /* ---------- Relojes de mercado & timers de frescura ---------- */
   function getZonedClock(timeZone) {
