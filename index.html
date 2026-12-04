@@ -254,6 +254,52 @@
           </div>
         </div>
       </section>
+
+      <!-- Referencias Macro & Tasas ($0 sin keys) -->
+      <section class="card" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+          <strong style="font-size:13px;">Referencias Macro &amp; Tasas (Argentina y EE. UU.)</strong>
+          <span class="muted" style="font-size:11.5px;">Fuentes oficiales y de mercado en vivo</span>
+        </div>
+        <div class="grid-4">
+          <div class="kpi kpi-alt" data-tip="Rendimiento anual del bono del Tesoro de Estados Unidos a 10 años (FRED). Se usa como vara libre de riesgo en USD para comparar bonos y ONs.">
+            <div class="kpi-label">Tesoro EE. UU. 10Y <span class="help-icon">?</span></div>
+            <div class="kpi-value tabular" id="ref-us10y">—</div>
+            <div class="kpi-sub" id="ref-us10y-sub">Tasa libre de riesgo USD</div>
+          </div>
+          <div class="kpi kpi-alt" data-tip="Cotización 24/7 del dólar cripto (USDT en exchanges argentinos vía CriptoYa) y dólar Blue (DolarApi) como referencias paralelas al MEP/CCL.">
+            <div class="kpi-label">Dólar Cripto / Blue <span class="help-icon">?</span></div>
+            <div class="kpi-value tabular" id="ref-cripto">—</div>
+            <div class="kpi-sub tabular" id="ref-cripto-sub">Cargando referencias...</div>
+          </div>
+          <div class="kpi kpi-alt" data-tip="Tasa Nominal Anual (TNA) para Plazo Fijo tradicional en pesos informada al BCRA vía ArgentinaDatos.">
+            <div class="kpi-label">Plazo Fijo (TNA ARS) <span class="help-icon">?</span></div>
+            <div class="kpi-value tabular" id="ref-pf">—</div>
+            <div class="kpi-sub tabular" id="ref-pf-sub">Cargando bancos...</div>
+          </div>
+          <div class="kpi kpi-alt" data-tip="Reservas brutas del BCRA, tasa mayorista BADLAR y valor diario de la Unidad de Valor Adquisitivo (UVA).">
+            <div class="kpi-label">BCRA Reservas &amp; UVA <span class="help-icon">?</span></div>
+            <div class="kpi-value tabular" id="ref-bcra">—</div>
+            <div class="kpi-sub tabular" id="ref-bcra-sub">Cargando BCRA...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pulso del mercado hoy (RSS directos con resumen y explicador) -->
+      <section class="card" id="market-pulse-card" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong style="font-size:13.5px;">Pulso del mercado hoy</strong>
+            <div class="muted" style="font-size:11.5px;">Titulares directos de Ámbito, iProfesional, Infobae Economía y CNBC.</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="chip-filter pulse-filter active" data-region="all">Todas</button>
+            <button type="button" class="chip-filter pulse-filter" data-region="Argentina">Argentina</button>
+            <button type="button" class="chip-filter pulse-filter" data-region="EE. UU. / Global">EE. UU. / Global</button>
+          </div>
+        </div>
+        <div id="pulse-news-list" class="grid-2"></div>
+      </section>
     </main>
 
     <!-- ==================== CARTERA MES A MES (3 OPCIONES) ==================== -->

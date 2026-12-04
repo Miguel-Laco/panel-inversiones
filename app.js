@@ -40,6 +40,10 @@
     comparador: {
       horizonYears: 3
     },
+    pulse: {
+      data: null,
+      region: "all"
+    },
     portfolio: []
   };
 
@@ -86,23 +90,34 @@
 
   /* ---------- Relojes de mercado & timers de frescura ---------- */
   function getZonedClock(timeZone) {
+    const now = new Date();
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone,
       weekday: "short",
       hour: "2-digit",
       minute: "2-digit",
       hour12: false
-    }).formatToParts(new Date());
+    }).formatToParts(now);
     const map = {};
     parts.forEach((p) => { map[p.type] = p.value; });
     const h = parseInt(map.hour, 10) % 24;
     const m = parseInt(map.minute, 10);
     const isWeekend = map.weekday === "Sat" || map.weekday === "Sun";
-    return { isWeekend, mins: h * 60 + m };
+    const isoDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(now);
+    return { isWeekend, mins: h * 60 + m, isoDate };
   }
 
-  function formatMarketStatus(tz, openMins, closeMins, openStr) {
-    const { isWeekend, mins } = getZonedClock(tz);
+  function formatMarketStatus(tz, openMins, closeMins, openStr, holidays = []) {
+    const { isWeekend, mins, isoDate } = getZonedClock(tz);
+    const holiday = (holidays || []).find((h) => h && h.fecha === isoDate);
+    if (holiday) {
+      return { open: false, text: `Cerrado · Feriado (${holiday.nombre})` };
+    }
     if (!isWeekend && mins >= openMins && mins < closeMins) {
       const rem = closeMins - mins;
       const h = Math.floor(rem / 60);
@@ -128,7 +143,8 @@
   }
 
   function updateClocksAndTimers() {
-    const byma = formatMarketStatus("America/Argentina/Buenos_Aires", 11 * 60, 17 * 60, "11:00 ART");
+    const holidaysAr = state.snapshot?.extras?.feriados_ar || [];
+    const byma = formatMarketStatus("America/Argentina/Buenos_Aires", 11 * 60, 17 * 60, "11:00 ART", holidaysAr);
     $("dot-byma").className = byma.open ? "dot" : "dot closed";
     $("clk-byma").textContent = byma.text;
 
@@ -289,6 +305,104 @@
     $("m-riesgo").textContent = `· EMBI ${riesgo?.valor ?? "—"}`;
     $("m-spy").textContent = spy?.price_live ? fmtUsd(spy.price_live) : (snap.spy_us?.price ? fmtUsd(snap.spy_us.price) : "—");
     $("m-spy-sub").textContent = spy?.cedear_ars ? `(${fmtArs(spy.cedear_ars)})` : "";
+
+    const ex = snap.extras || {};
+    const us10 = ex.us_10y_treasury || {};
+    $("ref-us10y").textContent = us10.yield_pct != null ? `${Number(us10.yield_pct).toFixed(2)}% anual` : "—";
+    $("ref-us10y-sub").textContent = us10.date ? `FRED · dato ${us10.date}` : "Tasa libre de riesgo USD";
+
+    const cripto = ex.dolar_cripto || {};
+    const blue = ex.dolar_blue || {};
+    $("ref-cripto").textContent = cripto.ask ? `USDT ${fmtArs(cripto.ask)}` : (blue.venta ? `Blue ${fmtArs(blue.venta)}` : "—");
+    const cParts = [];
+    if (cripto.exchange) cParts.push(cripto.exchange);
+    if (blue.venta) cParts.push(`Blue ${fmtArs(blue.venta)}`);
+    $("ref-cripto-sub").textContent = cParts.join(" · ") || "Referencia 24/7";
+
+    const pf = ex.plazo_fijo || {};
+    $("ref-pf").textContent = pf.galicia_tna_pct != null ? `Galicia ${pf.galicia_tna_pct}%` : (pf.avg_tna_pct != null ? `Prom. ${pf.avg_tna_pct}%` : "—");
+    $("ref-pf-sub").textContent = pf.best_tna_pct != null ? `Mejor banco: ${pf.best_tna_pct}% TNA` : "TNA 30 días";
+
+    const bcra = ex.bcra || {};
+    const uva = ex.uva || {};
+    $("ref-bcra").textContent = bcra.reservas_usd_m != null ? `USD ${Math.round(bcra.reservas_usd_m).toLocaleString("es-AR")} M` : "—";
+    const bParts = [];
+    if (bcra.badlar_pct != null) bParts.push(`BADLAR ${Number(bcra.badlar_pct).toFixed(1)}%`);
+    if (uva.valor != null) bParts.push(`UVA $${Number(uva.valor).toLocaleString("es-AR")}`);
+    $("ref-bcra-sub").textContent = bParts.join(" · ") || "Sin datos BCRA";
+
+    updateClocksAndTimers();
+  }
+
+  async function loadMarketPulse() {
+    const list = $("pulse-news-list");
+    if (!list) return;
+    list.innerHTML = `<div class="muted" style="font-size:12px;">Cargando titulares financieros...</div>`;
+    try {
+      state.pulse.data = await apiFetch("/api/news/pulse?limit=12");
+      state.newsLoadedAt = Date.now();
+      renderMarketPulse();
+    } catch {
+      list.innerHTML = `<div class="muted" style="font-size:12px;">No se pudo cargar el pulso de noticias.</div>`;
+    }
+  }
+
+  function renderMarketPulse() {
+    const list = $("pulse-news-list");
+    if (!list) return;
+    const allItems = state.pulse.data?.items || [];
+    const region = state.pulse.region;
+    const items = region === "all" ? allItems : allItems.filter((it) => it.region === region);
+    const shown = items.slice(0, 6);
+    if (!shown.length) {
+      list.innerHTML = `<div class="muted" style="font-size:12px;">Sin titulares disponibles para este filtro.</div>`;
+      return;
+    }
+    list.innerHTML = shown.map((n, i) => `
+      <div class="news-item">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span class="badge ${n.region === "Argentina" ? "badge-info" : "badge-ok"}">${esc(n.region || "Mercado")}</span>
+          <span class="muted" style="font-size:11px;">${esc(n.publisher)} ${n.published_at ? "· " + esc(n.published_at) : ""}</span>
+        </div>
+        <div style="font-size:12.5px; font-weight:600;">${esc(n.title)}</div>
+        ${n.summary ? `<div class="muted" style="font-size:11.5px; line-height:1.4;">${esc(n.summary)}</div>` : ""}
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:2px;">
+          ${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">Ver nota</a>` : ""}
+          <button type="button" class="btn btn-sm btn-primary btn-pulse-explain" data-pidx="${i}">Explicame esta noticia</button>
+        </div>
+        <div id="pulse-explain-${i}" class="hidden"></div>
+      </div>
+    `).join("");
+
+    list.querySelectorAll(".btn-pulse-explain").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const idx = parseInt(btn.dataset.pidx, 10);
+        const item = shown[idx];
+        const slot = $(`pulse-explain-${idx}`);
+        slot.classList.remove("hidden");
+        slot.innerHTML = `<div class="explain-box muted">Analizando noticia...</div>`;
+        try {
+          const exp = await apiFetch("/api/explain-news", {
+            method: "POST",
+            body: JSON.stringify({
+              ticker: "MERCADO",
+              title: item.title,
+              publisher: item.publisher,
+              summary: item.summary || ""
+            })
+          });
+          slot.innerHTML = `
+            <div class="explain-box">
+              <div><strong>Qué pasó:</strong> ${esc(exp.que_paso)}</div>
+              <div><strong>Cómo puede impactar:</strong> ${esc(exp.como_impacta)}</div>
+              <div><strong>Qué mirar hoy y por qué:</strong> ${esc(exp.que_mirar)}</div>
+            </div>
+          `;
+        } catch (err) {
+          slot.innerHTML = `<div class="explain-box danger">Error: ${esc(err.message)}</div>`;
+        }
+      });
+    });
   }
 
   function simulateFeaturedPreview(inst, amountUsd) {
@@ -581,6 +695,7 @@
       ? news.map((n, i) => `
         <div class="news-item">
           <div style="font-size:12.5px; font-weight:600;">${esc(n.title)}</div>
+          ${n.summary ? `<div class="muted" style="font-size:11.5px; line-height:1.4;">${esc(n.summary)}</div>` : ""}
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
             <span class="muted" style="font-size:11px;">${esc(n.publisher)} ${n.published_at ? "· " + esc(n.published_at) : ""}</span>
             <div style="display:flex; gap:6px;">
@@ -603,7 +718,12 @@
         try {
           const exp = await apiFetch("/api/explain-news", {
             method: "POST",
-            body: JSON.stringify({ ticker: btn.dataset.ticker, title: item.title, publisher: item.publisher })
+            body: JSON.stringify({
+              ticker: btn.dataset.ticker,
+              title: item.title,
+              publisher: item.publisher,
+              summary: item.summary || ""
+            })
           });
           slot.innerHTML = `
             <div class="explain-box">
@@ -908,6 +1028,48 @@
       return { inst, idx, eqUsd, gainPct, note };
     });
 
+    // Benchmarks en vivo del mismo horizonte (Tesoro EE. UU. 10Y + Plazo Fijo)
+    const extras = state.snapshot?.extras || {};
+    const scatterItems = [...insts.filter((i) => i.kind !== "fci")];
+    const us10Yield = Number(extras.us_10y_treasury?.yield_pct);
+    if (us10Yield > 0) {
+      const eqUs10 = amountUsd * Math.pow(1 + us10Yield / 100, years);
+      const us10Inst = {
+        id: "US10Y",
+        name: "Tesoro EE. UU. 10Y (Ref. USD)",
+        kind: "bench",
+        tir: us10Yield,
+        risk_level: 1.0,
+        tooltip_es: "Bono del Tesoro estadounidense a 10 años (FRED). Es la referencia global libre de riesgo para medir cuánto extra paga invertir en Argentina."
+      };
+      rows.push({
+        inst: us10Inst,
+        idx: rows.length,
+        eqUsd: eqUs10,
+        gainPct: ((eqUs10 - amountUsd) / amountUsd) * 100,
+        note: `Referencia global sin riesgo USD al ${us10Yield.toFixed(2)}% anual (${years} año(s))`
+      });
+      scatterItems.push(us10Inst);
+    }
+
+    const pfTna = Number(extras.plazo_fijo?.galicia_tna_pct || extras.plazo_fijo?.avg_tna_pct);
+    if (pfTna > 0) {
+      const pfArs = (amountUsd * getMep()) * Math.pow(1 + pfTna / 100, years);
+      const eqPfUsd = pfArs / getMep();
+      rows.push({
+        inst: {
+          id: "PF-ARS",
+          name: `Plazo Fijo ${extras.plazo_fijo?.galicia_tna_pct ? "Galicia" : "Promedio"} (Ref. ARS)`,
+          kind: "fci",
+          tooltip_es: "Referencia de plazo fijo bancario en pesos informada al BCRA. En dólares reales depende de cuánto suba el tipo de cambio."
+        },
+        idx: rows.length,
+        eqUsd: eqPfUsd,
+        gainPct: ((eqPfUsd - amountUsd) / amountUsd) * 100,
+        note: `En ARS al ${pfTna.toFixed(1)}% TNA (asumiendo dólar constante; si sube el dólar cambia en USD)`
+      });
+    }
+
     const maxUsd = Math.max(...rows.map((r) => r.eqUsd), 1);
 
     $("comp-bars").innerHTML = rows.map(({ inst, idx, eqUsd, gainPct, note }) => {
@@ -926,7 +1088,7 @@
 
     const W = 580, H = 220, padL = 46, padB = 34, padT = 20, padR = 24;
     const pW = W - padL - padR, pH = H - padT - padB;
-    const usdInsts = insts.filter((i) => i.kind !== "fci");
+    const usdInsts = scatterItems;
     const pts = usdInsts.map((inst, idx) => {
       const r = Number(inst.risk_level || 3);
       const t = Math.min(Number(inst.tir || 9), 22);
@@ -992,8 +1154,11 @@
       syncSimInputs();
       await refreshDiscover();
       renderComparison();
-      await selectInstrument(state.sim.selectedTicker);
-      await refreshPortfolio();
+      await Promise.allSettled([
+        selectInstrument(state.sim.selectedTicker),
+        loadMarketPulse(),
+        refreshPortfolio()
+      ]);
     } catch (err) {
       $("live-dot").className = "dot offline";
       $("disc-explanation").textContent = `Sin conexión con el backend: ${err.message}`;
@@ -1072,6 +1237,13 @@
         else state.sim.sectors.add(s);
         b.classList.toggle("active", state.sim.sectors.has(s));
         refreshDiscover();
+      });
+    });
+    document.querySelectorAll(".pulse-filter").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.pulse.region = b.dataset.region;
+        document.querySelectorAll(".pulse-filter").forEach((x) => x.classList.toggle("active", x === b));
+        renderMarketPulse();
       });
     });
     $("disc-sort").addEventListener("change", () => {
