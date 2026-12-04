@@ -1,0 +1,1238 @@
+/* Monitor Financiero — Frontend minimalista conectado a inv-mcp REST API */
+(() => {
+  const LS_PORTFOLIO = "inv_mcp_portfolio_v1";
+  const LS_API_URL = "inv_mcp_api_url_v1";
+  const LS_THEME = "inv_mcp_theme_v1";
+  const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
+
+  const BROKERS = {
+    iol_gold:     { label: "IOL Gold",      rfComm: 0.50, eqComm: 0.50, rfMkt: 0.01,  eqMkt: 0.05,  iva: 0.21 },
+    iol_platinum: { label: "IOL Platinum",  rfComm: 0.30, eqComm: 0.30, rfMkt: 0.01,  eqMkt: 0.05,  iva: 0.21 },
+    iol_black:    { label: "IOL Black",     rfComm: 0.10, eqComm: 0.10, rfMkt: 0.01,  eqMkt: 0.05,  iva: 0.21 },
+    galicia:      { label: "Banco Galicia", rfComm: 0.48, eqComm: 1.00, rfMkt: 0.01,  eqMkt: 0.045, iva: 0.21 },
+    none:         { label: "Sin comisiones",rfComm: 0.00, eqComm: 0.00, rfMkt: 0.00,  eqMkt: 0.00,  iva: 0.00 }
+  };
+
+  const state = {
+    apiBase: "",
+    defaultApiBase: "",
+    snapshot: null,
+    discover: null,
+    activeTab: "simulador",
+    quotesLoadedAt: null,
+    newsLoadedAt: null,
+    sim: {
+      amountUsd: 1000,
+      currency: "USD",
+      broker: "iol_gold",
+      customFee: null,
+      selectedTicker: "DNCBD",
+      detail: null,
+      categories: new Set(),
+      sectors: new Set(),
+      sort: "featured"
+    },
+    monthlyBuilder: {
+      data: null,
+      selectedIdx: 1,
+      styleFilters: new Set()
+    },
+    comparador: {
+      horizonYears: 3
+    },
+    portfolio: []
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const fmtUsd = (n) => "USD " + Number(n || 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtArs = (n) => "$" + Math.round(Number(n || 0)).toLocaleString("es-AR");
+  const fmtShortDate = (iso) => {
+    if (!iso || iso.length < 7) return iso || "";
+    const [y, m] = iso.split("-");
+    const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+    return `${months[Math.max(0, Math.min(11, parseInt(m, 10) - 1))]} ${y.slice(2)}`;
+  };
+  const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
+  /* ---------- Tooltips flotantes ---------- */
+  const tipEl = $("floating-tooltip");
+  function showTip(target, text) {
+    if (!text) return;
+    tipEl.textContent = text;
+    tipEl.style.opacity = "1";
+    const rect = target.getBoundingClientRect();
+    const w = tipEl.offsetWidth || 260;
+    const h = tipEl.offsetHeight || 60;
+    const left = Math.min(window.innerWidth - w - 12, Math.max(12, rect.left + rect.width / 2 - w / 2));
+    let top = rect.top - h - 8;
+    if (top < 10) top = rect.bottom + 8;
+    tipEl.style.left = `${left}px`;
+    tipEl.style.top = `${top}px`;
+  }
+  function hideTip() { tipEl.style.opacity = "0"; }
+
+  document.addEventListener("mouseover", (e) => {
+    const el = e.target.closest("[data-tip]");
+    if (el) showTip(el, el.getAttribute("data-tip"));
+  });
+  document.addEventListener("mouseout", (e) => {
+    if (e.target.closest("[data-tip]")) hideTip();
+  });
+  document.addEventListener("focusin", (e) => {
+    const el = e.target.closest("[data-tip]");
+    if (el) showTip(el, el.getAttribute("data-tip"));
+  });
+  document.addEventListener("focusout", hideTip);
+
+  /* ---------- Relojes de mercado & timers de frescura ---------- */
+  function getZonedClock(timeZone) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).formatToParts(new Date());
+    const map = {};
+    parts.forEach((p) => { map[p.type] = p.value; });
+    const h = parseInt(map.hour, 10) % 24;
+    const m = parseInt(map.minute, 10);
+    const isWeekend = map.weekday === "Sat" || map.weekday === "Sun";
+    return { isWeekend, mins: h * 60 + m };
+  }
+
+  function formatMarketStatus(tz, openMins, closeMins, openStr) {
+    const { isWeekend, mins } = getZonedClock(tz);
+    if (!isWeekend && mins >= openMins && mins < closeMins) {
+      const rem = closeMins - mins;
+      const h = Math.floor(rem / 60);
+      const m = rem % 60;
+      return { open: true, text: `Abierto · cierra en ${h > 0 ? h + "h " : ""}${m}m` };
+    }
+    if (!isWeekend && mins < openMins) {
+      const rem = openMins - mins;
+      const h = Math.floor(rem / 60);
+      const m = rem % 60;
+      return { open: false, text: `Cerrado · abre en ${h > 0 ? h + "h " : ""}${m}m` };
+    }
+    return { open: false, text: `Cerrado · abre ${openStr}` };
+  }
+
+  function fmtElapsed(ts) {
+    if (!ts) return "—";
+    const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (sec < 60) return `hace ${sec}s`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `hace ${min}m`;
+    return `hace ${Math.floor(min / 60)}h`;
+  }
+
+  function updateClocksAndTimers() {
+    const byma = formatMarketStatus("America/Argentina/Buenos_Aires", 11 * 60, 17 * 60, "11:00 ART");
+    $("dot-byma").className = byma.open ? "dot" : "dot closed";
+    $("clk-byma").textContent = byma.text;
+
+    const ny = formatMarketStatus("America/New_York", 9 * 60 + 30, 16 * 60, "09:30 ET");
+    $("dot-ny").className = ny.open ? "dot" : "dot closed";
+    $("clk-ny").textContent = ny.text;
+
+    $("timer-quotes").textContent = `Cotiz: ${fmtElapsed(state.quotesLoadedAt)}`;
+    $("timer-news").textContent = `Noticias: ${fmtElapsed(state.newsLoadedAt)}`;
+  }
+
+  /* ---------- API helper ---------- */
+  async function apiFetch(path, opts = {}) {
+    const url = `${state.apiBase}${path}`;
+    const res = await fetch(url, {
+      ...opts,
+      headers: {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        ...(opts.headers || {})
+      }
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  function calcFee(amount, kind, brokerKey, customPct) {
+    if (kind === "fci" || kind === "cash_usd" || kind === "cash_ars") {
+      return { feePct: 0, feeAmount: 0, netAmount: amount, note: "FCI / Liquidez: 0% suscripción y rescate" };
+    }
+    const b = BROKERS[brokerKey] || BROKERS.iol_gold;
+    if (brokerKey === "none" && customPct === null) {
+      return { feePct: 0, feeAmount: 0, netAmount: amount, note: "Sin comisiones (cálculo bruto)" };
+    }
+    const isEq = ["cedear", "us_stock", "arg_stock", "equity"].includes(kind);
+    const comm = customPct !== null ? customPct : (isEq ? b.eqComm : b.rfComm);
+    const mkt = isEq ? b.eqMkt : b.rfMkt;
+    const totalPct = (comm + mkt) * (1 + b.iva);
+    const feeAmount = amount * (totalPct / 100);
+    return {
+      feePct: totalPct,
+      feeAmount,
+      netAmount: Math.max(0, amount - feeAmount),
+      note: `${b.label}: ${comm.toFixed(2)}% + ${mkt.toFixed(3)}% der. + 21% IVA = ${totalPct.toFixed(3)}%`
+    };
+  }
+
+  /* ---------- Gráficos SVG ---------- */
+  function renderBarSvg(items, { valueKey = "monto", isArs = false, color = "var(--c1)", splitToday = false } = {}) {
+    if (!items || !items.length) {
+      return `<div class="muted" style="padding:18px; text-align:center; font-size:12.5px;">Sin pagos programados para mostrar.</div>`;
+    }
+    const maxVal = Math.max(...items.map((d) => Number(d[valueKey] || 0)), 1);
+    const colW = Math.max(54, Math.min(86, Math.floor(780 / items.length)));
+    const width = Math.max(items.length * colW + 36, 320);
+    const height = 205;
+    const chartH = 132;
+    const topPad = 28;
+    let todayLineX = null;
+
+    const bars = items.map((d, i) => {
+      const val = Number(d[valueKey] || 0);
+      const barH = val > 0 ? Math.max(4, Math.round((val / maxVal) * chartH)) : 0;
+      const x = 18 + i * colW + Math.floor(colW * 0.18);
+      const bw = Math.floor(colW * 0.64);
+      const y = topPad + (chartH - barH);
+      const isPast = Boolean(d.past);
+      if (splitToday && !isPast && todayLineX === null && i > 0) {
+        todayLineX = 18 + i * colW;
+      }
+      const lbl = val <= 0 ? "" : (isArs
+        ? "$" + (val >= 1e6 ? (val / 1e6).toFixed(1) + "M" : Math.round(val / 1000) + "k")
+        : "$" + (val >= 1000 ? (val / 1000).toFixed(1) + "k" : val.toFixed(0)));
+      const fill = isPast ? "var(--muted)" : color;
+      const opacity = isPast ? "0.38" : "1";
+      return `
+        <g opacity="${opacity}">
+          ${barH > 0 ? `<rect x="${x}" y="${y}" width="${bw}" height="${barH}" rx="5" fill="${fill}"><title>${esc(d.fecha || d.month)} (${isPast ? "ya cobrado est." : "pendiente"}): ${isArs ? fmtArs(val) : fmtUsd(val)}</title></rect>` : ""}
+          ${lbl ? `<text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle" fill="${isPast ? "var(--muted)" : "var(--text)"}" font-size="11" font-weight="600">${lbl}</text>` : ""}
+          <text x="${x + bw / 2}" y="${topPad + chartH + 18}" text-anchor="middle" fill="var(--muted)" font-size="11">${esc(d.label)}</text>
+        </g>
+      `;
+    }).join("");
+
+    const marker = todayLineX !== null
+      ? `<line x1="${todayLineX}" y1="12" x2="${todayLineX}" y2="${topPad + chartH + 2}" stroke="var(--warning)" stroke-width="1.5" stroke-dasharray="4 3" />
+         <text x="${todayLineX}" y="11" text-anchor="middle" fill="var(--warning)" font-size="10" font-weight="700">HOY</text>`
+      : "";
+
+    return `<svg viewBox="0 0 ${width} ${height}" style="width:100%; min-width:${Math.min(width, 460)}px; height:auto;">
+      <line x1="12" y1="${topPad + chartH}" x2="${width - 12}" y2="${topPad + chartH}" stroke="var(--border)" />
+      ${marker}
+      ${bars}
+    </svg>`;
+  }
+
+  function renderLineSvg3Y(series, currency = "USD") {
+    if (!series || series.length < 2) {
+      return `<div class="muted" style="padding:18px; text-align:center; font-size:12.5px;">Sin histórico suficiente de 3 años para este ticker.</div>`;
+    }
+    const W = 720, H = 210, padL = 54, padR = 20, padT = 20, padB = 30;
+    const pW = W - padL - padR, pH = H - padT - padB;
+    const closes = series.map((p) => p.close);
+    const minV = Math.min(...closes);
+    const maxV = Math.max(...closes);
+    const span = Math.max(maxV - minV, 0.01);
+
+    const pts = series.map((p, i) => {
+      const x = padL + (i / (series.length - 1)) * pW;
+      const y = padT + pH - ((p.close - minV) / span) * pH;
+      return [x, y, p];
+    });
+    const linePath = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+    const areaPath = `${linePath} L${pts[pts.length - 1][0].toFixed(1)},${padT + pH} L${pts[0][0].toFixed(1)},${padT + pH} Z`;
+    const isUp = closes[closes.length - 1] >= closes[0];
+    const stroke = isUp ? "var(--success)" : "var(--danger)";
+    const fill = isUp ? "var(--success-soft)" : "var(--danger-soft)";
+    const fmtPx = (v) => currency === "ARS" ? fmtArs(v) : fmtUsd(v);
+
+    const firstD = fmtShortDate(series[0].date);
+    const midD = fmtShortDate(series[Math.floor(series.length / 2)].date);
+    const lastD = fmtShortDate(series[series.length - 1].date);
+
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; min-width:420px; height:auto;">
+      <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="var(--border)" />
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + pH}" stroke="var(--border)" />
+      <path d="${areaPath}" fill="${fill}" />
+      <path d="${linePath}" fill="none" stroke="${stroke}" stroke-width="2.2" />
+      <text x="${padL - 6}" y="${padT + 8}" text-anchor="end" fill="var(--muted)" font-size="11">${fmtPx(maxV)}</text>
+      <text x="${padL - 6}" y="${padT + pH + 3}" text-anchor="end" fill="var(--muted)" font-size="11">${fmtPx(minV)}</text>
+      <text x="${padL}" y="${H - 8}" text-anchor="start" fill="var(--muted)" font-size="11">${esc(firstD)}</text>
+      <text x="${padL + pW / 2}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="11">${esc(midD)}</text>
+      <text x="${W - padR}" y="${H - 8}" text-anchor="end" fill="var(--muted)" font-size="11">${esc(lastD)}</text>
+    </svg>`;
+  }
+
+  /* ---------- Macro & Discover ---------- */
+  function getMep() { return state.snapshot?.fx?.live_data912?.mep_mark || 1650; }
+  function getCcl() { return state.snapshot?.fx?.live_data912?.ccl_mark || 1750; }
+
+  function renderMacroStrip() {
+    const snap = state.snapshot;
+    if (!snap) return;
+    const fx = snap.fx?.live_data912 || {};
+    const spreads = snap.fx?.spreads || {};
+    const macro = snap.macro || {};
+    const inflList = macro.inflacion_mensual_ultimos_6m || [];
+    const lastIpc = inflList[inflList.length - 1];
+    const riesgo = macro.riesgo_pais;
+    const spy = (snap.instruments || []).find((x) => x.id === "SPY");
+
+    $("m-mep").textContent = fx.mep_mark ? fmtArs(fx.mep_mark) : "—";
+    $("m-mep-sub").textContent = spreads.brecha_mep_vs_oficial_pct != null ? `(${spreads.brecha_mep_vs_oficial_pct}% brecha)` : "";
+    $("m-ccl").textContent = fx.ccl_mark ? fmtArs(fx.ccl_mark) : "—";
+    $("m-ccl-sub").textContent = spreads.canje_ccl_vs_mep_pct != null ? `(+${spreads.canje_ccl_vs_mep_pct}%)` : "";
+    $("m-ipc").textContent = lastIpc ? `${lastIpc.valor}%` : "—";
+    $("m-riesgo").textContent = `· EMBI ${riesgo?.valor ?? "—"}`;
+    $("m-spy").textContent = spy?.price_live ? fmtUsd(spy.price_live) : (snap.spy_us?.price ? fmtUsd(snap.spy_us.price) : "—");
+    $("m-spy-sub").textContent = spy?.cedear_ars ? `(${fmtArs(spy.cedear_ars)})` : "";
+  }
+
+  function simulateFeaturedPreview(inst, amountUsd) {
+    const fee = calcFee(amountUsd, inst.kind, state.sim.broker, state.sim.customFee);
+    if (inst.kind === "fci") {
+      const ars = amountUsd * getMep();
+      const tea = Number(inst.tea || inst.tna || 18);
+      return { isArs: true, gain: ars * (tea / 100) };
+    }
+    if (inst.kind === "cedear" || inst.kind === "us_stock" || inst.kind === "arg_stock") {
+      const total = fee.netAmount * Math.pow(1.09, 3);
+      return { isArs: false, gain: total - amountUsd };
+    }
+    const px = Number(inst.price_live || 0);
+    if (px <= 0 || !inst.cashflows?.length) return { isArs: false, gain: 0 };
+    const blocks = fee.netAmount / px;
+    const total = inst.cashflows.reduce((a, c) => a + Number(c.monto || 0) * blocks, 0);
+    return { isArs: false, gain: total - amountUsd };
+  }
+
+  async function refreshDiscover() {
+    const cats = Array.from(state.sim.categories).join(",");
+    const secs = Array.from(state.sim.sectors).join(",");
+    const sort = state.sim.sort;
+    $("disc-explanation").textContent = "Filtrando instrumentos en vivo...";
+    try {
+      const data = await apiFetch(
+        `/api/discover?categories=${encodeURIComponent(cats)}&sectors=${encodeURIComponent(secs)}&sort=${encodeURIComponent(sort)}&limit=6`
+      );
+      state.discover = data;
+      state.quotesLoadedAt = Date.now();
+      $("disc-explanation").textContent = data.filter_explanation || "";
+      renderFeaturedCards();
+    } catch (err) {
+      $("disc-explanation").textContent = `Error al filtrar: ${err.message}`;
+    }
+  }
+
+  function renderFeaturedCards() {
+    const list = state.discover?.instruments || state.snapshot?.instruments || [];
+    if (!list.length) {
+      $("featured-cards").innerHTML = `<div class="card muted" style="grid-column:1/-1; text-align:center;">Sin instrumentos para esa combinación. Probá quitar algún filtro.</div>`;
+      return;
+    }
+    $("featured-cards").innerHTML = list.map((inst, idx) => {
+      const active = inst.id === state.sim.selectedTicker;
+      const prev = simulateFeaturedPreview(inst, state.sim.amountUsd);
+      const gainStr = prev.isArs ? `+${fmtArs(prev.gain)}` : `+${fmtUsd(prev.gain)}`;
+      const rateStr = (inst.kind === "cedear" || inst.kind === "arg_stock")
+        ? `Renta Variable · ${esc(inst.sector || "")}`
+        : (inst.kind === "fci" ? `TEA ${(inst.tea || inst.tna || 0).toFixed(1)}% ${inst.currency}` : `TIR ${(inst.tir || 0).toFixed(1)}% USD`);
+      return `
+        <button type="button" class="inst-card ${active ? "active" : ""}" data-select-inst="${esc(inst.id)}" data-tip="${esc(inst.tooltip_es)}">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:11.5px; font-weight:700;" class="muted">${esc(inst.short)}</span>
+            <span style="width:9px; height:9px; border-radius:50%; background:${COLORS[idx % COLORS.length]};"></span>
+          </div>
+          <div style="font-size:14.5px; font-weight:700; margin-top:4px;">${esc(inst.name)}</div>
+          <div style="display:flex; justify-content:space-between; margin-top:10px; padding-top:8px; border-top:1px solid var(--border); font-size:12px;">
+            <span class="muted">${rateStr}</span>
+            <span class="tabular success" style="font-weight:700;">${gainStr}</span>
+          </div>
+        </button>
+      `;
+    }).join("");
+
+    document.querySelectorAll("[data-select-inst]").forEach((btn) => {
+      btn.addEventListener("click", () => selectInstrument(btn.dataset.selectInst));
+    });
+  }
+
+  /* ---------- Simulador + Actualidad ---------- */
+  async function selectInstrument(ticker) {
+    state.sim.selectedTicker = ticker.toUpperCase();
+    renderFeaturedCards();
+    $("det-title").textContent = `Cargando ${state.sim.selectedTicker}...`;
+    $("det-events-badge").textContent = "Consultando...";
+    try {
+      const detail = await apiFetch(`/api/instrument?ticker=${encodeURIComponent(state.sim.selectedTicker)}`);
+      state.sim.detail = detail;
+      state.newsLoadedAt = Date.now();
+      updateClocksAndTimers();
+      renderInstrumentDetail();
+    } catch (err) {
+      $("det-title").textContent = `No se pudo cargar ${state.sim.selectedTicker}`;
+      $("det-desc").textContent = err.message;
+    }
+  }
+
+  function renderInstrumentDetail() {
+    const d = state.sim.detail;
+    if (!d) return;
+    const mep = getMep();
+    const ccl = getCcl();
+    const amountUsd = state.sim.amountUsd;
+    const fee = calcFee(amountUsd, d.kind, state.sim.broker, state.sim.customFee);
+
+    $("det-title").textContent = `${d.name || d.ticker} (${d.ticker})`;
+    $("det-badge").textContent = d.kind.toUpperCase();
+    $("det-desc").textContent = d.tooltip_es || "";
+
+    const stageEl = $("det-stage-badge");
+    const lcBar = $("det-lifecycle-bar");
+    const recEl = $("det-recommendation");
+
+    let rows = [];
+    let isArs = false;
+    let investDisp = amountUsd;
+    let totalDisp = 0;
+    let nomText = "";
+    let horizonText = "";
+    let rateText = "—";
+    let nextText = "";
+
+    const isEq = ["cedear", "us_stock", "arg_stock"].includes(d.kind);
+    if (d.kind === "fci") {
+      stageEl.classList.add("hidden");
+      lcBar.classList.add("hidden");
+      isArs = d.currency !== "USD";
+      const base = isArs ? amountUsd * mep : amountUsd;
+      investDisp = base;
+      const tea = Number(d.tea || d.tna || 18);
+      const mRate = Math.pow(1 + tea / 100, 1 / 12) - 1;
+      let bal = base;
+      for (let m = 1; m <= 12; m++) {
+        const gain = bal * mRate;
+        bal += gain;
+        const dt = new Date();
+        dt.setMonth(dt.getMonth() + m);
+        const iso = dt.toISOString().slice(0, 10);
+        rows.push({ fecha: iso, label: fmtShortDate(iso), tipo: "Rendimiento mensual estimado", monto: gain, acumulado: bal });
+      }
+      totalDisp = bal;
+      nomText = `VCP: ${isArs ? fmtArs(d.price_live) : fmtUsd(d.price_live)} · T+${d.plazo_liq_dias ?? 0}`;
+      horizonText = "Proyección 12 meses";
+      rateText = `TEA ${tea.toFixed(1)}%`;
+      nextText = "Rescate según plazo del fondo";
+      $("det-price-tag").textContent = `VCP unitario: ${isArs ? fmtArs(d.price_live) : fmtUsd(d.price_live)}`;
+      $("det-chart-title").textContent = "Rendimiento mensual estimado (12 meses)";
+      $("det-chart-subtitle").textContent = "Proyección compuesta a tasa actual";
+      $("det-chart").innerHTML = renderBarSvg(rows, { valueKey: "monto", isArs, color: "var(--c2)" });
+      $("det-table-wrap").classList.remove("hidden");
+    } else if (isEq) {
+      stageEl.classList.add("hidden");
+      lcBar.classList.add("hidden");
+      investDisp = amountUsd;
+      const tech = d.technicals || {};
+      const fund = d.fundamentals || {};
+      const stats3y = d.history_3y_stats || {};
+      const netUsd = fee.netAmount;
+      const ret3 = stats3y.return_3y_pct;
+      const cagr = ret3 != null ? Math.pow(Math.max(0.2, 1 + ret3 / 100), 1 / 3) - 1 : 0.09;
+      totalDisp = netUsd * Math.pow(1 + cagr, 3);
+
+      if (d.kind === "cedear" && d.cedear_ars) {
+        const qty = Math.floor((netUsd * ccl) / d.cedear_ars);
+        nomText = `≈ ${qty.toLocaleString("es-AR")} CEDEARs · Com: ${fmtUsd(fee.feeAmount)}`;
+        $("det-price-tag").textContent = `US ${fmtUsd(d.price_live)} · CEDEAR ${fmtArs(d.cedear_ars)} (Ratio ${d.ratio || "?"}:1)`;
+      } else {
+        nomText = `Neto invertido: ${fmtUsd(netUsd)} · Com: ${fmtUsd(fee.feeAmount)}`;
+        $("det-price-tag").textContent = `Precio: ${d.currency === "ARS" ? fmtArs(d.price_live) : fmtUsd(d.price_live)}`;
+      }
+      horizonText = ret3 != null ? `Según ritmo histórico 3a (${ret3 >= 0 ? "+" : ""}${ret3}%)` : "Referencia 9% anual";
+      rateText = tech.rsi_14 != null ? `RSI 14: ${tech.rsi_14}` : (fund.trailing_pe ? `P/E: ${Number(fund.trailing_pe).toFixed(1)}` : "Renta Variable");
+      nextText = d.context?.earnings_date ? `Próx. balance: ${d.context.earnings_date}` : (tech.trend_signals?.rsi_zone || "Sin pagos fijos");
+
+      $("det-chart-title").textContent = `Evolución histórica de los últimos 3 años (${d.currency === "ARS" ? "ARS" : "USD"})`;
+      $("det-chart-subtitle").textContent = stats3y.low_3y != null
+        ? `Retorno 3a: ${ret3 >= 0 ? "+" : ""}${ret3}% · Mín: ${stats3y.low_3y} · Máx: ${stats3y.high_3y}`
+        : "Sin pagos fijos (renta variable)";
+      $("det-chart").innerHTML = renderLineSvg3Y(d.history_3y || [], d.currency);
+      $("det-table-wrap").classList.add("hidden");
+    } else {
+      // Renta fija (bond / ON / lecap): vida completa + pagos restantes
+      isArs = d.currency === "ARS";
+      investDisp = isArs ? amountUsd * mep : amountUsd;
+      const netInv = fee.netAmount * (isArs ? mep : 1);
+      const px = Number(d.price_live || 0);
+      const blocks = px > 0 ? netInv / px : 0;
+      const vn = Math.round(blocks * 100);
+
+      const lc = d.lifecycle || {};
+      const pastSlots = (lc.estimated_past_payments || []).map((p) => ({
+        fecha: p.fecha,
+        label: fmtShortDate(p.fecha),
+        tipo: "Pago anterior (estimado)",
+        monto: Number(p.monto || 0) * blocks,
+        acumulado: 0,
+        past: true
+      }));
+
+      let acc = 0;
+      rows = (d.cashflows || []).map((cf) => {
+        const pay = Number(cf.monto || 0) * blocks;
+        acc += pay;
+        return { fecha: cf.fecha, label: fmtShortDate(cf.fecha), tipo: "Cupón / Amortización", monto: pay, acumulado: acc, past: false };
+      });
+      totalDisp = acc;
+      nomText = `≈ ${vn.toLocaleString("es-AR")} VN · Com: ${isArs ? fmtArs(fee.feeAmount * mep) : fmtUsd(fee.feeAmount)}`;
+      horizonText = d.maturity ? `Vence ${d.maturity} (${rows.length} pagos rest.)` : `${rows.length} pagos`;
+      rateText = d.tir != null ? `TIR ${Number(d.tir).toFixed(2)}%` : "Renta Fija";
+      nextText = rows.length ? `Próx: ${rows[0].label} (${isArs ? fmtArs(rows[0].monto) : fmtUsd(rows[0].monto)})` : `Paridad ${d.parity ?? "—"}%`;
+      $("det-price-tag").textContent = `Precio: ${isArs ? fmtArs(px) : fmtUsd(px)} c/100 VN · Paridad ${d.parity ?? "—"}% · Dur ${d.duration ?? "—"}a`;
+
+      if (lc.stage_label) {
+        stageEl.textContent = lc.stage_label;
+        stageEl.className = `badge ${lc.stage_label === "Tramo final" ? "badge-warn" : "badge-ok"}`;
+        stageEl.classList.remove("hidden");
+        lcBar.classList.remove("hidden");
+        $("det-lifecycle-text").textContent = `Ya devuelto: ${lc.amortized_pct}% · Por cobrar: ${lc.remaining_capital_pct}% (${lc.remaining_payments} pagos)`;
+        $("det-lifecycle-track").innerHTML = `
+          ${lc.amortized_pct > 0 ? `<div style="width:${lc.amortized_pct}%; background:var(--muted); opacity:0.45;" data-tip="Capital ya amortizado antes de hoy: ${lc.amortized_pct}%"></div>` : ""}
+          <div style="width:${lc.remaining_capital_pct}%; background:var(--accent);" data-tip="Capital restante por cobrar desde hoy: ${lc.remaining_capital_pct}%"></div>
+        `;
+      } else {
+        stageEl.classList.add("hidden");
+        lcBar.classList.add("hidden");
+      }
+
+      $("det-chart-title").textContent = "Vida completa del título (pagos previos estimados vs. lo que queda por cobrar)";
+      $("det-chart-subtitle").textContent = pastSlots.length ? "Barras grises = etapa previa · Barras azules = cobros desde hoy" : "Todos los pagos pendientes desde hoy";
+      $("det-chart").innerHTML = renderBarSvg([...pastSlots, ...rows], { valueKey: "monto", isArs, color: "var(--c1)", splitToday: true });
+      $("det-table-wrap").classList.remove("hidden");
+    }
+
+    const fmt = isArs ? fmtArs : fmtUsd;
+    const gain = totalDisp - investDisp;
+    const gainPct = investDisp > 0 ? (gain / investDisp) * 100 : 0;
+
+    $("det-total-label").textContent = isEq ? "Proyección a 3 años (si repite ritmo)" : "Total estimado a cobrar";
+    $("det-gain-label").textContent = isEq ? "Ganancia estimada (3a)" : "Ganancia neta";
+    $("det-invest").textContent = fmt(investDisp);
+    $("det-nominals").textContent = nomText;
+    $("det-total").textContent = fmt(totalDisp);
+    $("det-horizon").textContent = horizonText;
+    $("det-gain").textContent = (gain >= 0 ? "+" : "") + fmt(gain);
+    $("det-gain").className = `kpi-value tabular ${gain >= 0 ? "success" : "danger"}`;
+    $("det-fee-note").textContent = `${gain >= 0 ? "+" : ""}${gainPct.toFixed(1)}% neto · ${fee.note}`;
+    $("det-rate").textContent = rateText;
+    $("det-next").textContent = nextText;
+    $("det-pro").textContent = d.pro || "—";
+    $("det-con").textContent = d.con || "—";
+
+    if (d.recommendation_es) {
+      recEl.innerHTML = `<strong>Lectura rápida:</strong> ${esc(d.recommendation_es)}`;
+      recEl.classList.remove("hidden");
+    } else {
+      recEl.classList.add("hidden");
+    }
+
+    if (!isEq) {
+      $("det-tbody").innerHTML = rows.map((r) => `
+        <tr>
+          <td>${esc(r.fecha)}</td>
+          <td class="muted">${esc(r.tipo)}</td>
+          <td class="right success" style="font-weight:700;">+${fmt(r.monto)}</td>
+          <td class="right">${fmt(r.acumulado)}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="4" class="muted" style="text-align:center;">Sin flujos futuros disponibles.</td></tr>`;
+    }
+
+    renderContextSection(d.ticker, d.context || {});
+  }
+
+  function renderContextSection(ticker, ctx) {
+    const alerts = ctx.alerts || [];
+    const events = ctx.upcoming_events || [];
+    const news = ctx.news || [];
+    $("det-events-badge").textContent = `${events.length} hitos · ${news.length} noticias`;
+
+    $("det-alerts").innerHTML = alerts.map((a) => `
+      <div class="badge badge-warn" style="padding:7px 10px; border-radius:9px; font-size:12px; justify-content:flex-start;">
+        ⚠ ${esc(a)}
+      </div>
+    `).join("");
+
+    $("det-events").innerHTML = events.length
+      ? events.map((ev) => `
+        <div class="news-item">
+          <div style="display:flex; justify-content:space-between; gap:8px; font-size:12px;">
+            <strong>${esc(ev.titulo)}</strong>
+            <span class="badge badge-info">${esc(ev.fecha)}</span>
+          </div>
+          <div class="muted" style="font-size:12px;">${esc(ev.impacto_criollo)}</div>
+        </div>
+      `).join("")
+      : `<div class="muted" style="font-size:12px;">Sin hitos macro/corporativos próximos detectados.</div>`;
+
+    $("det-news").innerHTML = news.length
+      ? news.map((n, i) => `
+        <div class="news-item">
+          <div style="font-size:12.5px; font-weight:600;">${esc(n.title)}</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="muted" style="font-size:11px;">${esc(n.publisher)} ${n.published_at ? "· " + esc(n.published_at) : ""}</span>
+            <div style="display:flex; gap:6px;">
+              ${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">Ver nota</a>` : ""}
+              <button type="button" class="btn btn-sm btn-primary btn-explain" data-idx="${i}" data-ticker="${esc(ticker)}">Explicame esta noticia</button>
+            </div>
+          </div>
+          <div id="explain-slot-${i}" class="hidden"></div>
+        </div>
+      `).join("")
+      : `<div class="muted" style="font-size:12px;">No se encontraron noticias recientes para este ticker.</div>`;
+
+    document.querySelectorAll(".btn-explain").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const idx = parseInt(btn.dataset.idx, 10);
+        const item = news[idx];
+        const slot = $(`explain-slot-${idx}`);
+        slot.classList.remove("hidden");
+        slot.innerHTML = `<div class="explain-box muted">Analizando noticia y métricas...</div>`;
+        try {
+          const exp = await apiFetch("/api/explain-news", {
+            method: "POST",
+            body: JSON.stringify({ ticker: btn.dataset.ticker, title: item.title, publisher: item.publisher })
+          });
+          slot.innerHTML = `
+            <div class="explain-box">
+              <div><strong>Qué pasó:</strong> ${esc(exp.que_paso)}</div>
+              <div><strong>Cómo puede impactar:</strong> ${esc(exp.como_impacta)}</div>
+              <div><strong>Qué mirar hoy y por qué:</strong> ${esc(exp.que_mirar)}</div>
+            </div>
+          `;
+        } catch (err) {
+          slot.innerHTML = `<div class="explain-box danger">Error: ${esc(err.message)}</div>`;
+        }
+      });
+    });
+  }
+
+  /* ---------- Search autocomplete ---------- */
+  function wireSearch(inputEl, resultsEl, onPick) {
+    let timer = null;
+    inputEl.addEventListener("input", () => {
+      clearTimeout(timer);
+      const q = inputEl.value.trim();
+      if (q.length < 2) {
+        resultsEl.classList.add("hidden");
+        return;
+      }
+      timer = setTimeout(async () => {
+        try {
+          const data = await apiFetch(`/api/screen?q=${encodeURIComponent(q)}&limit=12`);
+          const res = data.results || [];
+          if (!res.length) {
+            resultsEl.innerHTML = `<div class="search-item muted">Sin resultados para "${esc(q)}" (igual podés probar Enter como ticker US)</div>`;
+          } else {
+            resultsEl.innerHTML = res.map((r) => `
+              <button type="button" class="search-item" data-pick="${esc(r.ticker)}">
+                <span><strong>${esc(r.ticker)}</strong> · <span class="muted">${esc(r.name)}</span></span>
+                <span class="badge badge-info">${esc(r.subtipo || r.kind)}</span>
+              </button>
+            `).join("");
+          }
+          resultsEl.classList.remove("hidden");
+          resultsEl.querySelectorAll("[data-pick]").forEach((b) => {
+            b.addEventListener("click", () => {
+              resultsEl.classList.add("hidden");
+              onPick(b.dataset.pick);
+            });
+          });
+        } catch {
+          resultsEl.classList.add("hidden");
+        }
+      }, 240);
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".search-box")) resultsEl.classList.add("hidden");
+    });
+  }
+
+  /* ---------- Cartera Mes a Mes ---------- */
+  async function runMonthlyBuilder() {
+    const btn = $("btn-build-monthly");
+    btn.disabled = true;
+    btn.textContent = "Calculando 3 opciones...";
+    $("mb-results").innerHTML = `<div class="card muted" style="grid-column:1/-1;">Buscando instrumentos escalonados...</div>`;
+    try {
+      const data = await apiFetch("/api/portfolio/monthly-builder", {
+        method: "POST",
+        body: JSON.stringify({
+          amount: parseFloat($("mb-amount").value || 3000),
+          currency: $("mb-currency").value,
+          broker: $("mb-broker").value,
+          months: parseInt($("mb-months").value, 10),
+          style_filters: Array.from(state.monthlyBuilder.styleFilters)
+        })
+      });
+      state.monthlyBuilder.data = data;
+      renderMonthlyBuilder();
+    } catch (err) {
+      $("mb-results").innerHTML = `<div class="card danger" style="grid-column:1/-1;">Error: ${esc(err.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Armar 3 opciones en vivo";
+    }
+  }
+
+  function renderMonthlyBuilder() {
+    const data = state.monthlyBuilder.data;
+    if (!data || !data.options) return;
+    $("mb-results").innerHTML = data.options.map((opt, idx) => {
+      const active = idx === state.monthlyBuilder.selectedIdx;
+      return `
+        <button type="button" class="inst-card ${active ? "active" : ""}" data-mb-idx="${idx}" data-tip="${esc(opt.selection_criteria || opt.subtitle)}">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span class="badge ${idx === 0 ? "badge-ok" : (idx === 1 ? "badge-info" : "badge-warn")}">${esc(opt.risk_label)}</span>
+            <span class="tabular" style="font-size:11.5px; font-weight:700;">${opt.months_covered}/${opt.months_horizon} meses</span>
+          </div>
+          <div style="font-size:15px; font-weight:700; margin-top:6px;">${esc(opt.title)}</div>
+          <p class="muted" style="font-size:12px; margin:4px 0 8px;">${esc(opt.subtitle)}</p>
+          <div style="display:flex; justify-content:space-between; padding-top:8px; border-top:1px solid var(--border); font-size:12px;">
+            <span>TIR RF: <strong>${opt.weighted_tir_pct ?? "—"}%</strong></span>
+            <span class="success tabular" style="font-weight:700;">+${fmtUsd(opt.net_gain_usd)}</span>
+          </div>
+        </button>
+      `;
+    }).join("");
+
+    document.querySelectorAll("[data-mb-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.monthlyBuilder.selectedIdx = parseInt(btn.dataset.mbIdx, 10);
+        renderMonthlyBuilder();
+      });
+    });
+
+    const sel = data.options[state.monthlyBuilder.selectedIdx];
+    if (!sel) return;
+    $("mb-detail-card").classList.remove("hidden");
+    $("mb-det-title").textContent = `${sel.title} — ${sel.months_covered} de ${sel.months_horizon} meses con cobro en USD`;
+    $("mb-det-sub").textContent = `Invertís ${fmtUsd(sel.gross_invest_usd)} (Comisión: ${fmtUsd(sel.fee_usd)}) · Cobros RF a vencimiento: ${fmtUsd(sel.total_to_collect_usd)} · Ganancia RF neta: +${fmtUsd(sel.net_gain_usd)}`;
+    $("mb-det-criteria").textContent = sel.selection_criteria || sel.subtitle;
+    $("mb-det-chart").innerHTML = renderBarSvg(
+      (sel.monthly_summary || []).map((m) => ({ ...m, label: fmtShortDate(m.month) })),
+      { valueKey: "total_usd", isArs: false, color: "var(--c2)" }
+    );
+    $("mb-det-tbody").innerHTML = (sel.allocations || []).map((a) => `
+      <tr>
+        <td><strong>${esc(a.ticker)}</strong></td>
+        <td class="muted">${esc(a.nombre)}</td>
+        <td class="right">${a.weight_pct}%</td>
+        <td class="right">${Number(a.nominales_vn).toLocaleString("es-AR")}</td>
+        <td class="right">${fmtUsd(a.amount_usd)}</td>
+        <td class="right success">${a.tir_live_pct != null ? a.tir_live_pct + "%" : "Renta Var."}</td>
+        <td class="right">${esc(a.vencimiento || "—")}</td>
+      </tr>
+    `).join("");
+  }
+
+  /* ---------- Mi Cartera (localStorage) ---------- */
+  function loadPortfolioLocal() {
+    try {
+      const raw = localStorage.getItem(LS_PORTFOLIO);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) state.portfolio = parsed;
+      }
+    } catch {
+      state.portfolio = [];
+    }
+  }
+  function savePortfolioLocal() {
+    localStorage.setItem(LS_PORTFOLIO, JSON.stringify(state.portfolio));
+  }
+
+  async function refreshPortfolio() {
+    if (!state.portfolio.length) {
+      $("p-usd-mep").textContent = "USD 0,00";
+      $("p-usd-ccl").textContent = "CCL: USD 0,00";
+      $("p-ars").textContent = "$0";
+      $("p-count").textContent = "0 posiciones";
+      $("p-exit-fee").textContent = "USD 0,00";
+      $("p-cf-total").textContent = "USD 0,00";
+      $("p-cf-tir").textContent = "TIR ponderada: —";
+      $("p-alloc-bar").innerHTML = "";
+      $("p-class-legend").innerHTML = "";
+      $("p-tbody").innerHTML = `<tr><td colspan="8" class="muted" style="text-align:center;">Tu cartera está vacía. Agregá un activo arriba, importá tu JSON o cargá un ejemplo.</td></tr>`;
+      $("p-cf-chart").innerHTML = `<div class="muted" style="padding:16px; text-align:center;">Agregá bonos u ONs para ver tu calendario combinado.</div>`;
+      $("p-news-list").innerHTML = `<div class="muted" style="font-size:12px;">Agregá activos para ver sus noticias y eventos.</div>`;
+      return;
+    }
+
+    const broker = $("port-broker").value;
+    $("p-broker-label").textContent = BROKERS[broker]?.label || broker;
+    try {
+      const [ev, cf] = await Promise.all([
+        apiFetch("/api/portfolio/evaluate", {
+          method: "POST",
+          body: JSON.stringify({ holdings: state.portfolio, broker })
+        }),
+        apiFetch("/api/portfolio/cashflows", {
+          method: "POST",
+          body: JSON.stringify({ holdings: state.portfolio, months: 24 })
+        })
+      ]);
+
+      $("p-usd-mep").textContent = fmtUsd(ev.total_value_usd_mep);
+      $("p-usd-ccl").textContent = `CCL: ${fmtUsd(ev.total_value_usd_ccl)}`;
+      $("p-ars").textContent = fmtArs(ev.total_value_ars);
+      $("p-count").textContent = `${(ev.holdings || []).length} posiciones activas`;
+      $("p-exit-fee").textContent = fmtUsd(ev.estimated_exit_fee_usd || 0);
+      $("p-cf-total").textContent = fmtUsd(cf.total_to_collect_usd || 0);
+      $("p-cf-tir").textContent = `TIR ponderada RF: ${cf.weighted_tir_pct != null ? cf.weighted_tir_pct + "%" : "—"}`;
+      $("p-warnings").textContent = (ev.warnings || []).length ? "Aviso: " + ev.warnings.join(" | ") : "";
+
+      const classes = Object.entries(ev.weights_by_asset_class_pct || {});
+      $("p-alloc-bar").innerHTML = classes.map(([k, pct], idx) =>
+        `<div style="width:${pct}%; background:${COLORS[idx % COLORS.length]}" data-tip="${esc(k)}: ${pct}%"></div>`
+      ).join("");
+      $("p-class-legend").innerHTML = classes.map(([k, pct], idx) =>
+        `<span style="display:inline-flex; align-items:center; gap:5px;"><span style="width:8px; height:8px; border-radius:50%; background:${COLORS[idx % COLORS.length]};"></span>${esc(k)} <strong>${pct}%</strong></span>`
+      ).join("");
+
+      $("p-tbody").innerHTML = (ev.holdings || []).map((h) => `
+        <tr>
+          <td><strong data-tip="${esc(h.tooltip_es)}">${esc(h.ticker)}</strong></td>
+          <td><span class="badge badge-info">${esc(h.asset_type)}</span></td>
+          <td class="right">${Number(h.quantity).toLocaleString("es-AR", { maximumFractionDigits: 4 })}</td>
+          <td class="right">${h.unit_price_usd != null ? fmtUsd(h.unit_price_usd) : (h.unit_price_ars != null ? fmtArs(h.unit_price_ars) : "—")}</td>
+          <td class="right"><strong>${fmtUsd(h.value_usd_mep)}</strong></td>
+          <td class="right muted">${fmtArs(h.value_ars)}</td>
+          <td class="right">${h.weight_pct}%</td>
+          <td class="right"><button type="button" class="btn btn-sm btn-del-hold" data-del="${esc(h.ticker)}">Quitar</button></td>
+        </tr>
+      `).join("");
+
+      document.querySelectorAll(".btn-del-hold").forEach((b) => {
+        b.addEventListener("click", () => {
+          const tk = b.dataset.del.toUpperCase();
+          state.portfolio = state.portfolio.filter((x) => String(x.ticker).toUpperCase() !== tk);
+          savePortfolioLocal();
+          refreshPortfolio();
+        });
+      });
+
+      $("p-cf-chart").innerHTML = renderBarSvg(
+        (cf.monthly_summary || []).map((m) => ({ ...m, label: fmtShortDate(m.month) })),
+        { valueKey: "total_usd", isArs: false, color: "var(--c1)" }
+      );
+    } catch (err) {
+      $("p-warnings").textContent = `Error al valuar cartera: ${err.message}`;
+    }
+  }
+
+  async function refreshPortfolioNews() {
+    const list = $("p-news-list");
+    const tickers = state.portfolio
+      .map((h) => String(h.ticker).toUpperCase())
+      .filter((t) => !["ARS", "USD", "CASH_ARS", "CASH_USD"].includes(t))
+      .slice(0, 4);
+    if (!tickers.length) {
+      list.innerHTML = `<div class="muted" style="font-size:12px;">Sin activos para consultar noticias.</div>`;
+      return;
+    }
+    list.innerHTML = `<div class="muted" style="font-size:12px;">Cargando actualidad de tus activos...</div>`;
+    const results = await Promise.allSettled(tickers.map((t) => apiFetch(`/api/context?ticker=${encodeURIComponent(t)}`)));
+    state.newsLoadedAt = Date.now();
+    const cards = [];
+    results.forEach((r, idx) => {
+      if (r.status !== "fulfilled") return;
+      const ctx = r.value;
+      const topNews = (ctx.news || [])[0];
+      const topAlert = (ctx.alerts || [])[0];
+      cards.push(`
+        <div class="news-item">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>${esc(tickers[idx])}</strong>
+            ${ctx.earnings_date ? `<span class="badge badge-info">Balance: ${esc(ctx.earnings_date)}</span>` : ""}
+          </div>
+          ${topAlert ? `<div class="warning" style="font-size:11.5px;">⚠ ${esc(topAlert)}</div>` : ""}
+          ${topNews ? `<div style="font-size:12px;">${esc(topNews.title)} <span class="muted">(${esc(topNews.publisher)})</span></div>` : `<div class="muted" style="font-size:12px;">Sin titulares recientes.</div>`}
+        </div>
+      `);
+    });
+    list.innerHTML = cards.join("") || `<div class="muted">Sin novedades.</div>`;
+  }
+
+  /* ---------- Comparador (mismo horizonte exacto) ---------- */
+  function renderComparison() {
+    const insts = state.discover?.instruments || state.snapshot?.instruments || [];
+    const amountUsd = state.sim.amountUsd;
+    const years = state.comparador.horizonYears;
+    $("comp-amount").textContent = fmtUsd(amountUsd);
+
+    const rows = insts.map((inst, idx) => {
+      const fee = calcFee(amountUsd, inst.kind, state.sim.broker, state.sim.customFee);
+      let annualPct = Number(inst.tir || 9.0);
+      let note = `Proyectado a ${years} año(s)`;
+      if (inst.kind === "fci") {
+        // Real USD equivalent assuming flat MEP vs current TEA (noted explicitly as ARS rate)
+        annualPct = Number(inst.tea || inst.tna || 18.0);
+        const eqArs = (amountUsd * getMep()) * Math.pow(1 + annualPct / 100, years);
+        const eqUsd = eqArs / getMep();
+        const gainPct = ((eqUsd - amountUsd) / amountUsd) * 100;
+        return {
+          inst, idx, eqUsd, gainPct,
+          note: `En ARS al ${annualPct.toFixed(1)}% TEA (asumiendo dólar constante; si sube el dólar cambia en USD)`
+        };
+      }
+      if (inst.kind === "on" || inst.kind === "bond") {
+        if (inst.maturity) {
+          const matDate = new Date(inst.maturity);
+          const yrsToMat = (matDate - new Date()) / (365 * 86400 * 1000);
+          if (yrsToMat < years) {
+            note = `Vence antes (${fmtShortDate(inst.maturity)}) · proyectado a ${years} años reinvirtiendo a tasa similar (${annualPct.toFixed(1)}%)`;
+          } else {
+            note = `Proyectado a ${years} años a TIR actual (${annualPct.toFixed(1)}% anual USD)`;
+          }
+        }
+      } else {
+        annualPct = 9.0;
+        note = `Referencia histórica de renta variable (9,0% anual en USD, no garantizado)`;
+      }
+
+      const eqUsd = fee.netAmount * Math.pow(1 + annualPct / 100, years);
+      const gainPct = ((eqUsd - amountUsd) / amountUsd) * 100;
+      return { inst, idx, eqUsd, gainPct, note };
+    });
+
+    const maxUsd = Math.max(...rows.map((r) => r.eqUsd), 1);
+
+    $("comp-bars").innerHTML = rows.map(({ inst, idx, eqUsd, gainPct, note }) => {
+      const w = Math.max(8, Math.round((eqUsd / maxUsd) * 100));
+      const color = COLORS[idx % COLORS.length];
+      return `
+        <div data-tip="${esc(inst.tooltip_es)}">
+          <div style="display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:2px; flex-wrap:wrap; gap:6px;">
+            <span><strong style="color:${color};">●</strong> <strong>${esc(inst.name)}</strong> <span class="muted">(${esc(note)})</span></span>
+            <span class="tabular"><strong>${fmtUsd(eqUsd)}</strong> <span class="${gainPct >= 0 ? "success" : "danger"}">(${gainPct >= 0 ? "+" : ""}${gainPct.toFixed(1)}%)</span></span>
+          </div>
+          <div class="alloc-bar" style="height:10px;"><div style="width:${w}%; background:${color};"></div></div>
+        </div>
+      `;
+    }).join("");
+
+    const W = 580, H = 220, padL = 46, padB = 34, padT = 20, padR = 24;
+    const pW = W - padL - padR, pH = H - padT - padB;
+    const usdInsts = insts.filter((i) => i.kind !== "fci");
+    const pts = usdInsts.map((inst, idx) => {
+      const r = Number(inst.risk_level || 3);
+      const t = Math.min(Number(inst.tir || 9), 22);
+      const x = padL + ((r - 1) / 4) * pW;
+      const y = padT + pH - (t / 22) * pH;
+      return `<g>
+        <circle cx="${x}" cy="${y}" r="8" fill="${COLORS[idx % COLORS.length]}"></circle>
+        <text x="${x}" y="${y - 12}" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">${esc(inst.id)} (${t.toFixed(1)}%)</text>
+      </g>`;
+    }).join("");
+    $("comp-scatter").innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%; min-width:440px; height:auto;">
+      <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="var(--border)" />
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + pH}" stroke="var(--border)" />
+      <text x="${padL - 8}" y="${padT + 8}" text-anchor="end" fill="var(--muted)" font-size="11">22%</text>
+      <text x="${padL - 8}" y="${padT + pH / 2 + 4}" text-anchor="end" fill="var(--muted)" font-size="11">11%</text>
+      <text x="${padL - 8}" y="${padT + pH + 4}" text-anchor="end" fill="var(--muted)" font-size="11">0%</text>
+      <text x="${padL + 36}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="11">Menor riesgo</text>
+      <text x="${W - padR - 40}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="11">Mayor riesgo</text>
+      ${pts}
+    </svg>`;
+  }
+
+  /* ---------- Init & Events ---------- */
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    $("btn-theme").textContent = theme === "dark" ? "Tema claro" : "Tema oscuro";
+    localStorage.setItem(LS_THEME, theme);
+  }
+
+  function syncSimInputs() {
+    const mep = getMep();
+    if (state.sim.currency === "USD") {
+      $("sim-amount").value = Math.round(state.sim.amountUsd);
+      $("sim-slider").min = 100; $("sim-slider").max = 20000; $("sim-slider").step = 100;
+      $("sim-slider").value = Math.min(20000, Math.max(100, Math.round(state.sim.amountUsd)));
+      $("sim-equiv").textContent = `≈ ${fmtArs(state.sim.amountUsd * mep)} ARS (al MEP)`;
+    } else {
+      const ars = Math.round(state.sim.amountUsd * mep);
+      $("sim-amount").value = ars;
+      $("sim-slider").min = 100000; $("sim-slider").max = 30000000; $("sim-slider").step = 100000;
+      $("sim-slider").value = Math.min(30000000, Math.max(100000, ars));
+      $("sim-equiv").textContent = `≈ ${fmtUsd(state.sim.amountUsd)} (al MEP)`;
+    }
+  }
+
+  async function loadSnapshotAndBoot() {
+    $("live-dot").className = "dot";
+    try {
+      state.snapshot = await apiFetch("/api/snapshot");
+      state.quotesLoadedAt = Date.now();
+      renderMacroStrip();
+      syncSimInputs();
+      await refreshDiscover();
+      renderComparison();
+      await selectInstrument(state.sim.selectedTicker);
+      await refreshPortfolio();
+    } catch (err) {
+      $("live-dot").className = "dot offline";
+      $("disc-explanation").textContent = `Sin conexión con el backend: ${err.message}`;
+    }
+  }
+
+  async function init() {
+    applyTheme(localStorage.getItem(LS_THEME) || "light");
+    updateClocksAndTimers();
+    setInterval(updateClocksAndTimers, 1000);
+
+    try {
+      const cfg = await fetch("config.json", { cache: "no-store" }).then((r) => r.json());
+      state.defaultApiBase = (cfg.apiBaseUrl || "").replace(/\/$/, "");
+    } catch {
+      state.defaultApiBase = "";
+    }
+    const savedUrl = (localStorage.getItem(LS_API_URL) || "").trim().replace(/\/$/, "");
+    state.apiBase = savedUrl || state.defaultApiBase;
+
+    loadPortfolioLocal();
+
+    // Navbar tabs
+    document.querySelectorAll(".nav-link").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.activeTab = btn.dataset.tab;
+        document.querySelectorAll(".nav-link").forEach((b) => b.classList.toggle("active", b === btn));
+        ["simulador", "mesames", "cartera", "comparador", "glosario"].forEach((t) => {
+          $(`tab-${t}`).classList.toggle("hidden", t !== state.activeTab);
+        });
+        if (state.activeTab === "comparador") renderComparison();
+        if (state.activeTab === "mesames" && !state.monthlyBuilder.data) runMonthlyBuilder();
+        if (state.activeTab === "cartera") refreshPortfolio();
+      });
+    });
+
+    $("btn-refresh").addEventListener("click", loadSnapshotAndBoot);
+    $("btn-theme").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "light";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    });
+    $("btn-settings").addEventListener("click", () => {
+      $("inp-api-url").value = state.apiBase;
+      $("settings-modal").classList.remove("hidden");
+    });
+    $("btn-close-settings").addEventListener("click", () => $("settings-modal").classList.add("hidden"));
+    $("btn-reset-api").addEventListener("click", () => {
+      localStorage.removeItem(LS_API_URL);
+      state.apiBase = state.defaultApiBase;
+      $("settings-modal").classList.add("hidden");
+      loadSnapshotAndBoot();
+    });
+    $("btn-save-api").addEventListener("click", () => {
+      const v = $("inp-api-url").value.trim().replace(/\/$/, "");
+      if (v) localStorage.setItem(LS_API_URL, v);
+      else localStorage.removeItem(LS_API_URL);
+      state.apiBase = v || state.defaultApiBase;
+      $("settings-modal").classList.add("hidden");
+      loadSnapshotAndBoot();
+    });
+
+    // Simulador filters (combinables)
+    document.querySelectorAll(".disc-cat").forEach((b) => {
+      b.addEventListener("click", () => {
+        const c = b.dataset.cat;
+        if (state.sim.categories.has(c)) state.sim.categories.delete(c);
+        else state.sim.categories.add(c);
+        b.classList.toggle("active", state.sim.categories.has(c));
+        refreshDiscover();
+      });
+    });
+    document.querySelectorAll(".disc-sec").forEach((b) => {
+      b.addEventListener("click", () => {
+        const s = b.dataset.sec;
+        if (state.sim.sectors.has(s)) state.sim.sectors.delete(s);
+        else state.sim.sectors.add(s);
+        b.classList.toggle("active", state.sim.sectors.has(s));
+        refreshDiscover();
+      });
+    });
+    $("disc-sort").addEventListener("change", () => {
+      state.sim.sort = $("disc-sort").value;
+      refreshDiscover();
+    });
+    $("btn-disc-reset").addEventListener("click", () => {
+      state.sim.categories.clear();
+      state.sim.sectors.clear();
+      state.sim.sort = "featured";
+      $("disc-sort").value = "featured";
+      document.querySelectorAll(".disc-cat, .disc-sec").forEach((b) => b.classList.remove("active"));
+      refreshDiscover();
+    });
+
+    // Simulador monto & broker
+    $("sim-curr-usd").addEventListener("click", () => {
+      state.sim.currency = "USD";
+      $("sim-curr-usd").classList.add("active");
+      $("sim-curr-ars").classList.remove("active");
+      syncSimInputs();
+    });
+    $("sim-curr-ars").addEventListener("click", () => {
+      state.sim.currency = "ARS";
+      $("sim-curr-ars").classList.add("active");
+      $("sim-curr-usd").classList.remove("active");
+      syncSimInputs();
+    });
+    $("sim-amount").addEventListener("input", () => {
+      const val = parseFloat($("sim-amount").value);
+      if (!val || val <= 0) return;
+      state.sim.amountUsd = state.sim.currency === "USD" ? val : val / getMep();
+      $("sim-slider").value = state.sim.currency === "USD" ? Math.min(20000, val) : Math.min(30000000, val);
+      $("sim-equiv").textContent = state.sim.currency === "USD"
+        ? `≈ ${fmtArs(state.sim.amountUsd * getMep())} ARS (al MEP)`
+        : `≈ ${fmtUsd(state.sim.amountUsd)} (al MEP)`;
+      renderFeaturedCards();
+      renderInstrumentDetail();
+      renderComparison();
+    });
+    $("sim-slider").addEventListener("input", () => {
+      const val = parseFloat($("sim-slider").value);
+      state.sim.amountUsd = state.sim.currency === "USD" ? val : val / getMep();
+      $("sim-amount").value = Math.round(val);
+      $("sim-equiv").textContent = state.sim.currency === "USD"
+        ? `≈ ${fmtArs(state.sim.amountUsd * getMep())} ARS (al MEP)`
+        : `≈ ${fmtUsd(state.sim.amountUsd)} (al MEP)`;
+      renderFeaturedCards();
+      renderInstrumentDetail();
+      renderComparison();
+    });
+    document.querySelectorAll(".sim-preset").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.sim.amountUsd = parseFloat(b.dataset.usd);
+        syncSimInputs();
+        renderFeaturedCards();
+        renderInstrumentDetail();
+        renderComparison();
+      });
+    });
+    $("sim-broker").addEventListener("change", () => {
+      state.sim.broker = $("sim-broker").value;
+      renderFeaturedCards();
+      renderInstrumentDetail();
+    });
+    $("sim-custom-fee").addEventListener("input", () => {
+      const v = parseFloat($("sim-custom-fee").value);
+      state.sim.customFee = isNaN(v) || v < 0 ? null : v;
+      renderFeaturedCards();
+      renderInstrumentDetail();
+    });
+
+    wireSearch($("sim-search"), $("sim-search-results"), (tk) => {
+      $("sim-search").value = tk;
+      selectInstrument(tk);
+    });
+    $("sim-search").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && $("sim-search").value.trim()) {
+        $("sim-search-results").classList.add("hidden");
+        selectInstrument($("sim-search").value.trim());
+      }
+    });
+
+    // Monthly Builder
+    document.querySelectorAll(".mb-style").forEach((b) => {
+      b.addEventListener("click", () => {
+        const st = b.dataset.style;
+        if (state.monthlyBuilder.styleFilters.has(st)) state.monthlyBuilder.styleFilters.delete(st);
+        else state.monthlyBuilder.styleFilters.add(st);
+        b.classList.toggle("active", state.monthlyBuilder.styleFilters.has(st));
+        runMonthlyBuilder();
+      });
+    });
+    $("btn-build-monthly").addEventListener("click", runMonthlyBuilder);
+    $("btn-load-mb-to-portfolio").addEventListener("click", () => {
+      const sel = state.monthlyBuilder.data?.options?.[state.monthlyBuilder.selectedIdx];
+      if (!sel) return;
+      state.portfolio = sel.holdings_for_import || [];
+      savePortfolioLocal();
+      document.querySelector('.nav-link[data-tab="cartera"]').click();
+    });
+
+    // Comparador horizon
+    document.querySelectorAll("#comp-horizon-group button").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.comparador.horizonYears = parseInt(b.dataset.years, 10);
+        document.querySelectorAll("#comp-horizon-group button").forEach((x) => x.classList.toggle("active", x === b));
+        renderComparison();
+      });
+    });
+
+    // Portfolio
+    wireSearch($("port-search"), $("port-search-results"), (tk) => { $("port-search").value = tk; });
+    $("btn-add-holding").addEventListener("click", () => {
+      const tk = $("port-search").value.trim();
+      const qty = parseFloat($("port-qty").value);
+      if (!tk || isNaN(qty) || qty <= 0) return;
+      const idx = state.portfolio.findIndex((h) => String(h.ticker).toUpperCase() === tk.toUpperCase());
+      const entry = { ticker: tk, asset_type: "auto", quantity: qty };
+      if (idx >= 0) state.portfolio[idx] = entry;
+      else state.portfolio.push(entry);
+      savePortfolioLocal();
+      $("port-search").value = "";
+      $("port-qty").value = "";
+      refreshPortfolio();
+    });
+    $("port-broker").addEventListener("change", refreshPortfolio);
+    $("btn-refresh-port-news").addEventListener("click", refreshPortfolioNews);
+    $("btn-load-demo").addEventListener("click", () => {
+      state.portfolio = [
+        { ticker: "SPY", asset_type: "auto", quantity: 10 },
+        { ticker: "AL30D", asset_type: "auto", quantity: 500 },
+        { ticker: "DNCBD", asset_type: "auto", quantity: 400 },
+        { ticker: "USD", asset_type: "auto", quantity: 150 }
+      ];
+      savePortfolioLocal();
+      refreshPortfolio();
+    });
+    $("btn-clear-port").addEventListener("click", () => {
+      state.portfolio = [];
+      savePortfolioLocal();
+      refreshPortfolio();
+    });
+    $("btn-export-port").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify({ holdings: state.portfolio }, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "mi_cartera.json";
+      a.click();
+    });
+    $("inp-import-port").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const items = Array.isArray(parsed) ? parsed : (parsed.holdings || []);
+        state.portfolio = items.map((x) => ({
+          ticker: x.ticker,
+          asset_type: x.asset_type || "auto",
+          quantity: Number(x.quantity || 0)
+        })).filter((x) => x.ticker && x.quantity > 0);
+        savePortfolioLocal();
+        await refreshPortfolio();
+      } catch (err) {
+        alert("JSON inválido: " + err.message);
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    await loadSnapshotAndBoot();
+  }
+
+  init();
+})();
