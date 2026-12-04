@@ -952,7 +952,18 @@
   /* ---------- Init & Events ---------- */
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
-    $("btn-theme").textContent = theme === "dark" ? "Tema claro" : "Tema oscuro";
+    const btn = $("btn-theme");
+    const label = theme === "dark" ? "Tema claro" : "Tema oscuro";
+    const icon = theme === "dark" ? "☀" : "☾";
+    const iconEl = btn.querySelector(".btn-icon");
+    const labelEl = btn.querySelector(".btn-label");
+    if (iconEl && labelEl) {
+      iconEl.textContent = icon;
+      labelEl.textContent = label;
+    } else {
+      btn.textContent = label;
+    }
+    btn.title = label;
     localStorage.setItem(LS_THEME, theme);
   }
 

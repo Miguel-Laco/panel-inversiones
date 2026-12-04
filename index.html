@@ -18,15 +18,15 @@
       </div>
       <nav class="nav-links" role="tablist">
         <button type="button" class="nav-link active" data-tab="simulador">Simulador</button>
-        <button type="button" class="nav-link" data-tab="mesames">Cartera Mes a Mes</button>
+        <button type="button" class="nav-link" data-tab="mesames"><span class="tab-label-desktop">Cartera Mes a Mes</span><span class="tab-label-mobile">Mes a Mes</span></button>
         <button type="button" class="nav-link" data-tab="cartera">Mi Cartera</button>
         <button type="button" class="nav-link" data-tab="comparador">Comparador</button>
         <button type="button" class="nav-link" data-tab="glosario">Glosario</button>
       </nav>
       <div class="nav-actions">
-        <button id="btn-refresh" type="button" class="btn btn-sm" title="Actualizar cotizaciones ahora">Actualizar</button>
-        <button id="btn-theme" type="button" class="btn btn-sm">Tema oscuro</button>
-        <button id="btn-settings" type="button" class="btn btn-sm" title="Configurar URL del servidor">API</button>
+        <button id="btn-refresh" type="button" class="btn btn-sm" title="Actualizar cotizaciones ahora" aria-label="Actualizar cotizaciones"><span class="btn-icon" aria-hidden="true">↻</span><span class="btn-label">Actualizar</span></button>
+        <button id="btn-theme" type="button" class="btn btn-sm" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema"><span class="btn-icon" aria-hidden="true">☾</span><span class="btn-label">Tema oscuro</span></button>
+        <button id="btn-settings" type="button" class="btn btn-sm" title="Configurar URL del servidor" aria-label="Configurar API"><span class="btn-icon" aria-hidden="true">⚙</span><span class="btn-label">API</span></button>
       </div>
     </div>
   </header>
@@ -36,16 +36,16 @@
     <div class="ticker-bar">
       <div class="ticker-group">
         <span class="ticker-chip" data-tip="Dólar Bolsa (MEP): se opera legalmente en Argentina comprando y vendiendo bonos.">
-          <span class="muted">MEP</span> <strong class="tabular" id="m-mep">—</strong> <span class="muted" id="m-mep-sub"></span>
+          <span class="muted">MEP</span> <strong class="tabular" id="m-mep">—</strong> <span class="muted ticker-sub-desktop" id="m-mep-sub"></span>
         </span>
         <span class="ticker-chip" data-tip="Contado con Liquidación (CCL): tipo de cambio implícito para acciones de EE. UU. y CEDEARs.">
-          <span class="muted">CCL</span> <strong class="tabular" id="m-ccl">—</strong> <span class="muted" id="m-ccl-sub"></span>
+          <span class="muted">CCL</span> <strong class="tabular" id="m-ccl">—</strong> <span class="muted ticker-sub-desktop" id="m-ccl-sub"></span>
         </span>
         <span class="ticker-chip" data-tip="Inflación mensual oficial (IPC INDEC) y Riesgo País (EMBI).">
           <span class="muted">IPC</span> <strong class="tabular" id="m-ipc">—</strong> <span class="muted" id="m-riesgo"></span>
         </span>
         <span class="ticker-chip" data-tip="SPY (ETF S&P 500): agrupa a las 500 empresas más grandes de Estados Unidos.">
-          <span class="muted">SPY</span> <strong class="tabular" id="m-spy">—</strong> <span class="muted" id="m-spy-sub"></span>
+          <span class="muted">SPY</span> <strong class="tabular" id="m-spy">—</strong> <span class="muted ticker-sub-desktop" id="m-spy-sub"></span>
         </span>
       </div>
       <div class="ticker-group">
@@ -85,7 +85,7 @@
               <span id="sim-equiv" class="muted tabular" style="font-size:12px;"></span>
             </div>
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <div class="sim-presets-row" style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="btn btn-sm sim-preset" data-usd="500">USD 500</button>
             <button type="button" class="btn btn-sm sim-preset" data-usd="1000">USD 1.000</button>
             <button type="button" class="btn btn-sm sim-preset" data-usd="3000">USD 3.000</button>
@@ -96,7 +96,7 @@
         <input id="sim-slider" type="range" min="100" max="20000" step="100" value="1000" style="width:100%;" />
 
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding-top:10px; border-top:1px solid var(--border);">
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <div class="sim-broker-row" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
             <span class="muted" style="font-size:12px; font-weight:600;">Dónde operás:</span>
             <select id="sim-broker" class="select">
               <option value="iol_gold">IOL Gold (0,50% + der. + IVA)</option>
@@ -110,7 +110,7 @@
               <input id="sim-custom-fee" type="number" class="input tabular" min="0" max="5" step="0.05" placeholder="auto" style="width:74px;" />
             </label>
           </div>
-          <div class="search-box" style="min-width:250px; flex:1; max-width:340px;">
+          <div class="search-box sim-search-wrap" style="min-width:250px; flex:1; max-width:340px;">
             <input id="sim-search" type="search" class="input" style="width:100%;" placeholder="Buscar cualquier ticker (ej: NVDA, YM43O, AL30D, FIMA)..." autocomplete="off" />
             <div id="sim-search-results" class="search-results hidden"></div>
           </div>
@@ -355,7 +355,7 @@
               Tus tenencias viven únicamente en el <code>localStorage</code> de este navegador: el servidor nunca guarda ni ve tu cartera privada.
             </p>
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <div class="sim-presets-row" style="display:flex; gap:6px; flex-wrap:wrap;">
             <button id="btn-export-port" type="button" class="btn btn-sm">Exportar JSON</button>
             <label class="btn btn-sm" style="cursor:pointer;">
               Importar JSON
