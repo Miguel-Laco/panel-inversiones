@@ -741,6 +741,36 @@
         </section>
 
         <section class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <strong style="font-size:13px; display:inline-flex; align-items:center; gap:5px;" data-tip="Muestra los dólares reales que te depositarían los bonos/ONs (cupones) y dividendos de CEDEARs cada mes con tu cartera inicial. No incluye tu aporte mensual de bolsillo ni el rendimiento en pesos de FIMA (que se suma solo adentro del fondo).">Cobros mes a mes (próximos 12 meses) y reinversión <span class="help-icon">?</span></strong>
+            <span id="gp-cf-badge" class="badge badge-info">Solo lo que genera tu cartera</span>
+          </div>
+
+          <div id="gp-reinvest-box" class="rec-box"></div>
+
+          <div class="grid-3">
+            <div class="kpi kpi-alt" data-tip="Dólares en efectivo que te depositan tus bonos, ONs y dividendos durante los próximos 12 meses. Para alcanzar la proyección total del plan, conviene reinvertir estos cobros.">
+              <div class="kpi-label">Cobros en cuenta (Año 1 USD) <span class="help-icon">?</span></div>
+              <div class="kpi-value tabular success" id="gp-cf-year-usd">—</div>
+              <div class="kpi-sub tabular" id="gp-cf-year-sub">—</div>
+            </div>
+            <div class="kpi kpi-alt" data-tip="FIMA Premium no deposita plata aparte todos los meses: el rendimiento diario en pesos sube automáticamente el valor de tus cuotapartes.">
+              <div class="kpi-label">FIMA en pesos (se suma solo) <span class="help-icon">?</span></div>
+              <div class="kpi-value tabular" id="gp-cf-fci-ars">—</div>
+              <div class="kpi-sub tabular" id="gp-cf-fci-sub">—</div>
+            </div>
+            <div class="kpi kpi-alt" data-tip="Diferencia entre reinvertir todo lo que pagan tus activos hasta cumplir tu meta vs. cobrar esas ganancias y dejarlas sin reinvertir.">
+              <div class="kpi-label">Extra por reinvertir <span class="help-icon">?</span></div>
+              <div class="kpi-value tabular success" id="gp-cf-reinvest-extra">—</div>
+              <div class="kpi-sub tabular" id="gp-cf-reinvest-sub">—</div>
+            </div>
+          </div>
+
+          <div id="gp-cashflow-chart" class="chart-box"></div>
+          <div id="gp-cashflow-detail" class="muted" style="font-size:11.5px;"></div>
+        </section>
+
+        <section class="card" style="display:flex; flex-direction:column; gap:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <div>
               <strong style="font-size:13.5px;">Cartera recomendada con montos concretos</strong>
@@ -758,8 +788,9 @@
                   <th>Activo</th>
                   <th>Rol en tu plan</th>
                   <th class="right" data-tip="Porcentaje de tu cartera asignado a este instrumento.">Peso <span class="help-icon" style="vertical-align:middle;">?</span></th>
-                  <th class="right">Invertir hoy</th>
-                  <th class="right" data-tip="DCA (Dollar Cost Averaging) significa invertir el mismo monto todos los meses sin intentar adivinar cuándo está barato o caro. Así promediás precios y reducís riesgo.">Cada mes (DCA) <span class="help-icon" style="vertical-align:middle;">?</span></th>
+                  <th class="right" data-tip="Plata de tu capital inicial que asignás a este activo al arrancar.">Ponés hoy <span class="help-icon" style="vertical-align:middle;">?</span></th>
+                  <th class="right" data-tip="Plata que vos sumás de tu bolsillo todos los meses (es tu ahorro mensual dividido por porcentaje, NO lo que rinde el activo).">Aportás por mes <span class="help-icon" style="vertical-align:middle;">?</span></th>
+                  <th class="right" data-tip="Estimación real de lo que produce tu inversión en este instrumento: cobros USD en bonos/ONs, rendimiento mensual en pesos en FIMA (se suma a tu cuotaparte) o suba + dividendos en CEDEARs.">Te genera (est.) <span class="help-icon" style="vertical-align:middle;">?</span></th>
                 </tr>
               </thead>
               <tbody id="gp-tbody" class="tabular"></tbody>

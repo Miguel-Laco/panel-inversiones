@@ -1388,6 +1388,52 @@
     NVDA: "CEDEAR de Nvidia, líder global en chips e inteligencia artificial. Alta potencia de crecimiento con mayor volatilidad que un índice."
   };
 
+  function renderGoalCashflowSvg(cfData) {
+    const months = cfData?.months || [];
+    if (!months.length) return "<div class='muted' style='font-size:12px;'>Sin cobros en dólares proyectados para los próximos 12 meses.</div>";
+    const W = 540, H = 200, padL = 48, padR = 14, padT = 22, padB = 30;
+    const pW = W - padL - padR, pH = H - padT - padB;
+    const maxVal = Math.max(...months.map((m) => Number(m.total_cash_usd || 0)), Number(cfData.avg_monthly_cash_usd || 0), 10);
+    const step = pW / months.length;
+    const barW = Math.max(12, Math.min(26, step * 0.56));
+    const yAt = (v) => padT + pH - (Math.max(0, Number(v || 0)) / maxVal) * pH;
+    const avg = Number(cfData.avg_monthly_cash_usd || 0);
+    const avgY = yAt(avg);
+
+    const bars = months.map((m, i) => {
+      const cx = padL + step * (i + 0.5);
+      const bx = cx - barW / 2;
+      const bonds = Number(m.bonds_usd || 0);
+      const divs = Number(m.dividends_usd || 0);
+      const tot = Number(m.total_cash_usd || 0);
+      const bH = (bonds / maxVal) * pH;
+      const dH = (divs / maxVal) * pH;
+      const bY = padT + pH - bH;
+      const dY = bY - dH;
+      const evDesc = (m.events || []).map((ev) => `${ev.ticker}: USD ${Number(ev.amount_usd).toLocaleString("es-AR", { maximumFractionDigits: 0 })}`).join(" + ");
+      const tipText = tot > 0
+        ? `${m.label}: cobrarías ${fmtUsd(tot)} (${evDesc}). Conviene reinvertirlo para no frenar el interés compuesto.`
+        : `${m.label}: sin vencimientos ni dividendos USD este mes.`;
+      return `<g data-tip="${esc(tipText)}" style="cursor:pointer;">
+        <rect x="${(cx - step / 2).toFixed(1)}" y="${padT}" width="${step.toFixed(1)}" height="${pH}" fill="transparent" />
+        ${bonds > 0 ? `<rect x="${bx.toFixed(1)}" y="${bY.toFixed(1)}" width="${barW.toFixed(1)}" height="${bH.toFixed(1)}" rx="3" fill="var(--accent)" />` : ""}
+        ${divs > 0 ? `<rect x="${bx.toFixed(1)}" y="${dY.toFixed(1)}" width="${barW.toFixed(1)}" height="${dH.toFixed(1)}" rx="2" fill="#7c3aed" />` : ""}
+        ${tot >= 1 ? `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 10, padT + pH - bH - dH - 4).toFixed(1)}" text-anchor="middle" fill="var(--text)" font-size="9.5" font-weight="600">$${Math.round(tot).toLocaleString("es-AR")}</text>` : ""}
+        <text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="var(--muted)" font-size="10">${esc(m.short_label || m.label)}</text>
+      </g>`;
+    }).join("");
+
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;">
+      <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="var(--border)" />
+      ${avg > 0 ? `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="var(--success)" stroke-width="1.4" stroke-dasharray="4 3" />
+        <text x="${W - padR}" y="${Math.max(padT + 10, avgY - 4).toFixed(1)}" text-anchor="end" fill="var(--success)" font-size="9.5" font-weight="600">Prom. ${fmtUsd(avg)}/mes</text>` : ""}
+      <text x="${padL - 5}" y="${padT + 9}" text-anchor="end" fill="var(--muted)" font-size="9.5">${fmtShortUsd(maxVal)}</text>
+      <text x="${padL - 5}" y="${padT + pH / 2}" text-anchor="end" fill="var(--muted)" font-size="9.5">${fmtShortUsd(maxVal / 2)}</text>
+      <text x="${padL - 5}" y="${padT + pH}" text-anchor="end" fill="var(--muted)" font-size="9.5">$0</text>
+      ${bars}
+    </svg>`;
+  }
+
   function renderGoalPlan(data) {
     state.goalPlan.result = data;
     $("gp-results").classList.remove("hidden");
@@ -1428,6 +1474,26 @@
 
     $("gp-chart").innerHTML = renderGoalProjectionSvg(data.yearly_series || [], data.target_capital_usd);
 
+    const cf = data.monthly_cashflow_12m || {};
+    const reinv = data.reinvestment_impact || {};
+    $("gp-cf-badge").textContent = cf.is_year1_preview
+      ? "Simulado tras 1 año de aportes"
+      : "Basado en tu inversión inicial";
+    $("gp-reinvest-box").innerHTML = `<strong>¿Hay que reinvertir lo que paga? Sí, hasta llegar a tu meta.</strong><div>${esc(reinv.summary_es || "")}</div>`;
+    $("gp-cf-year-usd").textContent = fmtUsd(cf.total_year_cash_usd || 0);
+    $("gp-cf-year-sub").textContent = `Prom. ${fmtUsd(cf.avg_monthly_cash_usd || 0)}/mes (cupones + div.)`;
+    $("gp-cf-fci-ars").textContent = `${fmtArs(cf.fci_monthly_ars || 0)} ARS/mes`;
+    $("gp-cf-fci-sub").textContent = cf.fci_tea_ars
+      ? `${Number(cf.fci_tea_ars).toFixed(1)}% TEA ARS · sube la cuotaparte`
+      : "Capitalización diaria en pesos";
+    $("gp-cf-reinvest-extra").textContent = `+${fmtUsd(reinv.extra_from_reinvesting_usd || 0)}`;
+    $("gp-cf-reinvest-sub").textContent = `vs. ${fmtUsd(reinv.without_reinvestment_total_usd || 0)} sin reinvertir (${data.target_years}a)`;
+    $("gp-cashflow-chart").innerHTML = renderGoalCashflowSvg(cf);
+    const activeMonths = (cf.months || []).filter((m) => (m.events || []).length);
+    $("gp-cashflow-detail").innerHTML = activeMonths.length
+      ? `Azul: cupones/amort. de bonos y ONs · Violeta: dividendos est. CEDEARs. Tocá cada barra para ver el detalle.`
+      : `Sin cobros en efectivo en el primer año.`;
+
     $("gp-fee-note").textContent = data.initial_usd > 0
       ? `Inversión inicial total ${fmtUsd(data.initial_usd)} · Comisión estimada ${fmtUsd(data.initial_total_fee_usd)} · Aporte mensual ${fmtUsd(data.monthly_usd)} (MEP ${fmtArs(data.mep_rate)})`
       : `Plan 100% desde cero con aporte mensual de ${fmtUsd(data.monthly_usd)}/mes (MEP ${fmtArs(data.mep_rate)})`;
@@ -1452,7 +1518,8 @@
         <td><span class="badge badge-info">${esc(a.asset_class)}</span><div class="muted" style="font-size:11px; margin-top:2px;">${esc(a.role_es)}</div></td>
         <td class="right"><strong>${a.weight_pct}%</strong></td>
         <td class="right">${fmtUsd(a.initial_usd)}<div class="muted" style="font-size:11px;">${a.unit_label || fmtArs(a.initial_ars)}</div></td>
-        <td class="right">${fmtUsd(a.monthly_dca_usd)}/mes<div class="muted" style="font-size:11px;">${fmtArs(a.monthly_dca_ars)}/mes</div></td>
+        <td class="right"><span style="color:var(--text);">+${fmtUsd(a.monthly_dca_usd)}/mes</span><div class="muted" style="font-size:11px;">De tu bolsillo · ${fmtArs(a.monthly_dca_ars)}</div></td>
+        <td class="right"><strong class="success">${esc(a.payout_summary_es || "—")}</strong><div class="muted" style="font-size:11px;">${esc(a.payout_sub_es || "")}</div></td>
       </tr>
     `;
     }).join("");
