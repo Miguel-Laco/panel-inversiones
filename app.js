@@ -26,7 +26,7 @@
       currency: "USD",
       broker: "iol_gold",
       customFee: null,
-      selectedTicker: "DNCBD",
+      selectedTicker: "YM42D",
       detail: null,
       categories: new Set(),
       sectors: new Set(),
@@ -359,6 +359,18 @@
     if (uva.valor != null) bParts.push(`UVA $${Number(uva.valor).toLocaleString("es-AR")}`);
     $("ref-bcra-sub").textContent = bParts.join(" · ") || "Sin datos BCRA";
 
+    const dq = snap.data_quality;
+    const dqEl = $("data-quality-badge");
+    if (dqEl && dq) {
+      const hasDiv = dq.fx_cross_check?.status === "divergence";
+      dqEl.textContent = dq.badge_label || "Fuentes activas";
+      dqEl.className = `badge ${hasDiv ? "badge-warn" : "badge-ok"}`;
+      const fxNote = dq.fx_cross_check?.mep_diff_pct != null
+        ? ` | Cruce MEP Data912 vs DolarApi: Δ ${dq.fx_cross_check.mep_diff_pct}%`
+        : "";
+      dqEl.setAttribute("data-tip", `${dq.summary_es || ""}${fxNote}`);
+    }
+
     updateClocksAndTimers();
   }
 
@@ -533,6 +545,29 @@
     $("det-desc").textContent = d.tooltip_es || "";
 
     const stageEl = $("det-stage-badge");
+    const verifyEl = $("det-verify-badge");
+    if (verifyEl) {
+      const v = d.verification;
+      if (v && Array.isArray(v.sources)) {
+        verifyEl.classList.remove("hidden");
+        if (v.status === "verified") {
+          verifyEl.className = "badge badge-ok";
+          verifyEl.textContent = `✓ Verificado · ${v.sources.length} fuentes`;
+        } else if (v.status === "fallback") {
+          verifyEl.className = "badge badge-info";
+          verifyEl.textContent = `Respaldo · ${v.sources.join(" + ")}`;
+        } else if (v.status === "divergence") {
+          verifyEl.className = "badge badge-warn";
+          verifyEl.textContent = `⚠ Revisar cruce`;
+        } else {
+          verifyEl.className = "badge badge-info";
+          verifyEl.textContent = `${v.sources.join(" + ")}`;
+        }
+        verifyEl.setAttribute("data-tip", v.note || "");
+      } else {
+        verifyEl.classList.add("hidden");
+      }
+    }
     const lcBar = $("det-lifecycle-bar");
     const recEl = $("det-recommendation");
 
