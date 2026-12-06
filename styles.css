@@ -597,6 +597,7 @@ tr:last-child td { border-bottom: 0; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 15px;
   height: 15px;
   border-radius: 50%;
@@ -607,10 +608,25 @@ tr:last-child td { border-bottom: 0; }
   cursor: help;
 }
 
+.kpi[data-tip], .badge[data-tip], th[data-tip], .tip-pill[data-tip], tr[data-tip], strong[data-tip], .kpi-label[data-tip] {
+  cursor: pointer;
+  -webkit-tap-highlight-color: rgba(29, 78, 216, 0.12);
+}
+
+.tip-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
 #floating-tooltip {
   position: fixed;
   z-index: 9999;
-  max-width: 290px;
+  max-width: min(300px, calc(100vw - 24px));
   padding: 9px 12px;
   border-radius: 10px;
   background: #0f172a;

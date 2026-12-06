@@ -173,18 +173,18 @@
         </div>
 
         <div class="grid-4">
-          <div class="kpi kpi-alt">
-            <div class="kpi-label">Invertís hoy</div>
+          <div class="kpi kpi-alt" data-tip="Monto total que desembolsás hoy. Abajo ves cuántas unidades/nominales aproximadas comprás y la comisión estimada de tu broker.">
+            <div class="kpi-label">Invertís hoy <span class="help-icon">?</span></div>
             <div class="kpi-value tabular" id="det-invest">—</div>
             <div class="kpi-sub" id="det-nominals">—</div>
           </div>
-          <div class="kpi kpi-alt">
-            <div class="kpi-label" id="det-total-label">Total estimado a cobrar</div>
+          <div class="kpi kpi-alt" data-tip="Suma total que recibirías al final del plazo (tu capital invertido más los intereses o la ganancia estimada).">
+            <div class="kpi-label"><span id="det-total-label">Total estimado a cobrar</span> <span class="help-icon">?</span></div>
             <div class="kpi-value tabular" id="det-total">—</div>
             <div class="kpi-sub" id="det-horizon">—</div>
           </div>
-          <div class="kpi kpi-alt">
-            <div class="kpi-label" id="det-gain-label">Ganancia neta</div>
+          <div class="kpi kpi-alt" data-tip="Lo que ganás limpio por encima de lo que pusiste, ya descontando comisiones e impuestos del broker.">
+            <div class="kpi-label"><span id="det-gain-label">Ganancia neta</span> <span class="help-icon">?</span></div>
             <div class="kpi-value tabular success" id="det-gain">—</div>
             <div class="kpi-sub" id="det-fee-note">—</div>
           </div>
@@ -441,13 +441,13 @@
       </section>
 
       <section class="grid-4">
-        <div class="kpi">
-          <div class="kpi-label">Valor total (USD MEP)</div>
+        <div class="kpi" data-tip="Valor actual de todas tus posiciones convertidas a dólar MEP (y abajo su equivalente al dólar CCL).">
+          <div class="kpi-label">Valor total (USD MEP) <span class="help-icon">?</span></div>
           <div class="kpi-value tabular" id="p-usd-mep">USD 0,00</div>
           <div class="kpi-sub tabular" id="p-usd-ccl">CCL: USD 0,00</div>
         </div>
-        <div class="kpi">
-          <div class="kpi-label">Valor total en Pesos</div>
+        <div class="kpi" data-tip="Valor total de tu cartera expresado en pesos argentinos según las cotizaciones en vivo.">
+          <div class="kpi-label">Valor total en Pesos <span class="help-icon">?</span></div>
           <div class="kpi-value tabular" id="p-ars">$0</div>
           <div class="kpi-sub" id="p-count">0 posiciones</div>
         </div>
@@ -610,7 +610,7 @@
               <div class="kpi-sub">Podés poner 0 si empezás desde cero</div>
             </div>
             <div>
-              <div class="kpi-label">Aporte mensual que podés sumar</div>
+              <div class="kpi-label" data-tip="Dinero que estimás poder sumar todos los meses. Invertir un monto fijo cada mes (estrategia DCA) ayuda a promediar precios y potencia el interés compuesto.">Aporte mensual que podés sumar <span class="help-icon">?</span></div>
               <input id="gp-monthly" type="number" class="input tabular" min="0" step="50" value="300" style="width:100%; margin-top:4px; font-weight:700;" />
               <div class="kpi-sub">Constancia mes a mes (DCA)</div>
             </div>
@@ -682,8 +682,8 @@
             <div>
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <h2 id="gp-res-title" style="margin:0; font-size:16px;">Tu Plan Recomendado</h2>
-                <span id="gp-profile-badge" class="badge badge-ok"></span>
-                <span id="gp-score-badge" class="badge badge-info"></span>
+                <span id="gp-profile-badge" class="badge badge-ok" data-tip="Perfil de inversor sugerido según tus respuestas. Podés cambiarlo con los botones Conservador / Equilibrado / Agresivo para comparar cómo cambia tu plan."></span>
+                <span id="gp-score-badge" class="badge badge-info" data-tip="Puntaje de 0 a 100 calculado según tu plazo, edad, fondo de emergencia, estabilidad de ingresos, reacción ante bajas y experiencia. Menos de 38 = Conservador · 38 a 67 = Equilibrado · 68+ = Agresivo."></span>
               </div>
               <p id="gp-verdict" style="margin:6px 0 0; font-size:13px; font-weight:500;"></p>
             </div>
@@ -700,30 +700,32 @@
 
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding-top:8px; border-top:1px solid var(--border);">
             <div style="flex:1; min-width:220px;">
-              <div class="kpi-label">Simular otro aporte mensual: <strong id="gp-whatif-val" class="tabular" style="color:var(--text);">USD 300/mes</strong></div>
+              <div class="kpi-label" data-tip="Mové la barra para simular qué pasa con tu capital final si aportás más o menos por mes, sin volver a llenar el cuestionario.">Simular otro aporte mensual: <strong id="gp-whatif-val" class="tabular" style="color:var(--text);">USD 300/mes</strong> <span class="help-icon">?</span></div>
               <input id="gp-whatif-slider" type="range" min="0" max="5000" step="50" value="300" style="width:100%; margin-top:4px;" />
             </div>
             <button id="gp-edit-wizard" type="button" class="btn btn-sm">Editar preguntas</button>
           </div>
         </section>
 
+        <div class="muted" style="font-size:11.5px; margin-bottom:-6px;">Tocá cualquier tarjeta con <span class="help-icon" style="vertical-align:middle;">?</span> o fila de la cartera para ver qué significa.</div>
+
         <section class="grid-4">
-          <div class="kpi">
-            <div class="kpi-label">Capital proyectado (base)</div>
+          <div class="kpi" data-tip="Estimación de cuánto capital tendrías al final del plazo si se cumple un rendimiento anual promedio (escenario probable). Abajo ves también qué pasaría en un escenario pesimista (si el mercado rinde menos) o uno optimista (si rinde más).">
+            <div class="kpi-label">Lo que juntarías (probable) <span class="help-icon">?</span></div>
             <div class="kpi-value tabular success" id="gp-kpi-base">—</div>
             <div class="kpi-sub tabular" id="gp-kpi-range">Pesimista / Optimista</div>
           </div>
-          <div class="kpi">
-            <div class="kpi-label">Tu meta objetivo</div>
+          <div class="kpi" data-tip="Capital total en dólares que necesitás reunir para cumplir tu meta. Si elegiste retiro o renta mensual, se calcula con la regla conservadora del 4% anual (renta mensual × 12 ÷ 0,04) para vivir de los rendimientos sin agotar el capital.">
+            <div class="kpi-label">Tu meta objetivo <span class="help-icon">?</span></div>
             <div class="kpi-value tabular" id="gp-kpi-target">—</div>
             <div class="kpi-sub tabular" id="gp-kpi-cov">—</div>
           </div>
-          <div class="kpi">
-            <div class="kpi-label">De tu bolsillo vs. Interés compuesto</div>
+          <div class="kpi" data-tip="El monto grande es toda la plata que ponés de tu bolsillo (inversión inicial más todos tus aportes mensuales). El monto verde abajo es la ganancia extra que genera el interés compuesto: los intereses que a su vez generan nuevos intereses.">
+            <div class="kpi-label">Lo que ponés vs. Ganancia <span class="help-icon">?</span></div>
             <div class="kpi-value tabular" id="gp-kpi-contrib">—</div>
             <div class="kpi-sub tabular success" id="gp-kpi-compound">—</div>
           </div>
-          <div class="kpi" data-tip="Renta mensual sustentable estimada al retirar 4% anual (preservando capital) o 6% anual (combinando rentas + consumo moderado).">
+          <div class="kpi" data-tip="Ingreso mensual estimado al llegar a tu meta. Con retiro del 4% anual el capital suele mantenerse en el tiempo; con retiro del 6% anual cobrás más por mes combinando rendimientos con consumo gradual del capital.">
             <div class="kpi-label">Renta mensual al retiro <span class="help-icon">?</span></div>
             <div class="kpi-value tabular" id="gp-kpi-income">—</div>
             <div class="kpi-sub tabular" id="gp-kpi-income-sub">—</div>
@@ -732,7 +734,7 @@
 
         <section class="card" style="display:flex; flex-direction:column; gap:10px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-            <strong style="font-size:13px;">Crecimiento del patrimonio año a año (USD)</strong>
+            <strong style="font-size:13px; display:inline-flex; align-items:center; gap:5px;" data-tip="Línea azul: evolución probable de tu capital año a año. Franja celeste: rango entre escenario pesimista y optimista. Línea gris punteada: plata que ponés de tu bolsillo. Línea verde punteada: tu meta objetivo.">Crecimiento del patrimonio año a año (USD) <span class="help-icon">?</span></strong>
             <span class="muted" style="font-size:11.5px;">Línea punteada verde: tu meta · Línea punteada gris: lo aportado de tu bolsillo</span>
           </div>
           <div id="gp-chart" class="chart-box"></div>
@@ -746,7 +748,7 @@
             </div>
             <button id="btn-import-goal-plan" type="button" class="btn btn-primary btn-sm">Cargar inversión inicial en Mi Cartera</button>
           </div>
-          <div id="gp-class-legend" style="display:flex; gap:10px; flex-wrap:wrap; font-size:12px;"></div>
+          <div id="gp-class-legend" style="display:flex; gap:8px; flex-wrap:wrap; font-size:12px;"></div>
           <div id="gp-alloc-bar" class="alloc-bar"></div>
 
           <div class="table-wrap">
@@ -755,9 +757,9 @@
                 <tr>
                   <th>Activo</th>
                   <th>Rol en tu plan</th>
-                  <th class="right">Peso</th>
+                  <th class="right" data-tip="Porcentaje de tu cartera asignado a este instrumento.">Peso <span class="help-icon" style="vertical-align:middle;">?</span></th>
                   <th class="right">Invertir hoy</th>
-                  <th class="right">Cada mes (DCA)</th>
+                  <th class="right" data-tip="DCA (Dollar Cost Averaging) significa invertir el mismo monto todos los meses sin intentar adivinar cuándo está barato o caro. Así promediás precios y reducís riesgo.">Cada mes (DCA) <span class="help-icon" style="vertical-align:middle;">?</span></th>
                 </tr>
               </thead>
               <tbody id="gp-tbody" class="tabular"></tbody>

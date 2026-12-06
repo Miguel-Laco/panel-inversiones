@@ -85,6 +85,8 @@
   function showTip(target, text) {
     if (!text) return;
     activeTipTarget = target;
+    tipEl.style.left = "12px";
+    tipEl.style.top = "12px";
     tipEl.textContent = text;
     tipEl.style.opacity = "1";
     const rect = target.getBoundingClientRect();
@@ -93,6 +95,7 @@
     const left = Math.min(window.innerWidth - w - 12, Math.max(12, rect.left + rect.width / 2 - w / 2));
     let top = rect.top - h - 8;
     if (top < 10) top = rect.bottom + 8;
+    top = Math.min(window.innerHeight - h - 12, Math.max(10, top));
     tipEl.style.left = `${left}px`;
     tipEl.style.top = `${top}px`;
   }
@@ -1235,7 +1238,7 @@
         <text x="${x}" y="${y - 12}" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">${esc(inst.id)} (${t.toFixed(1)}%)</text>
       </g>`;
     }).join("");
-    $("comp-scatter").innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%; min-width:440px; height:auto;">
+    $("comp-scatter").innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;">
       <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="var(--border)" />
       <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + pH}" stroke="var(--border)" />
       <text x="${padL - 8}" y="${padT + 8}" text-anchor="end" fill="var(--muted)" font-size="11">22%</text>
@@ -1319,9 +1322,16 @@
     $("gp-submit").classList.toggle("hidden", s !== 3);
   }
 
+  function fmtShortUsd(v) {
+    const num = Number(v || 0);
+    if (num >= 1000000) return `$${(num / 1000000).toFixed(1).replace(".", ",")}M`;
+    if (num >= 1000) return `$${Math.round(num / 1000).toLocaleString("es-AR")}k`;
+    return `$${Math.round(num)}`;
+  }
+
   function renderGoalProjectionSvg(series, targetUsd) {
     if (!series?.length) return "";
-    const W = 640, H = 225, padL = 58, padR = 20, padT = 18, padB = 34;
+    const W = 540, H = 220, padL = 56, padR = 16, padT = 22, padB = 32;
     const pW = W - padL - padR, pH = H - padT - padB;
     const maxVal = Math.max(
       targetUsd || 0,
@@ -1337,23 +1347,46 @@
     const bandBot = [...series].reverse().map((p, i) => `${xAt(n - 1 - i).toFixed(1)},${yAt(p.pessimistic_usd).toFixed(1)}`);
 
     const targetY = targetUsd > 0 ? yAt(targetUsd) : null;
+    const targetLabelY = targetY != null ? (targetY < padT + 14 ? targetY + 13 : targetY - 5) : padT + 10;
     const labelIdx = n > 6 ? [0, Math.floor((n - 1) / 3), Math.floor((2 * (n - 1)) / 3), n - 1] : series.map((_, i) => i);
-    const xLabels = labelIdx.map((i) => `<text x="${xAt(i)}" y="${H - 10}" text-anchor="middle" fill="var(--muted)" font-size="10.5">Año ${series[i].year} (${series[i].age}a)</text>`).join("");
+    const xLabels = labelIdx.map((i, idx) => {
+      const anchor = idx === 0 ? "start" : (idx === labelIdx.length - 1 ? "end" : "middle");
+      return `<text x="${xAt(i)}" y="${H - 10}" text-anchor="${anchor}" fill="var(--muted)" font-size="10.5">Año ${series[i].year} (${series[i].age}a)</text>`;
+    }).join("");
 
-    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; min-width:440px; height:auto;">
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;">
       <polygon points="${[...bandTop, ...bandBot].join(" ")}" fill="var(--accent-soft)" />
       <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="var(--border)" />
       ${targetY != null ? `<line x1="${padL}" y1="${targetY}" x2="${W - padR}" y2="${targetY}" stroke="var(--success)" stroke-width="1.5" stroke-dasharray="5 4" />
-        <text x="${W - padR}" y="${Math.max(padT + 10, targetY - 5)}" text-anchor="end" fill="var(--success)" font-size="10.5" font-weight="600">Meta USD ${Math.round(targetUsd).toLocaleString("es-AR")}</text>` : ""}
+        <text x="${W - padR}" y="${targetLabelY}" text-anchor="end" fill="var(--success)" font-size="10.5" font-weight="600">Meta USD ${Math.round(targetUsd).toLocaleString("es-AR")}</text>` : ""}
       <polyline fill="none" stroke="var(--muted)" stroke-width="1.8" stroke-dasharray="4 3" points="${poly("contributed_usd")}" />
       <polyline fill="none" stroke="var(--accent)" stroke-width="2.8" points="${poly("base_usd")}" />
       <circle cx="${xAt(n - 1)}" cy="${yAt(series[n - 1].base_usd)}" r="4.5" fill="var(--accent)" />
-      <text x="${padL - 6}" y="${padT + 10}" text-anchor="end" fill="var(--muted)" font-size="10">$${Math.round(maxVal).toLocaleString("es-AR")}</text>
-      <text x="${padL - 6}" y="${padT + pH / 2}" text-anchor="end" fill="var(--muted)" font-size="10">$${Math.round(maxVal / 2).toLocaleString("es-AR")}</text>
+      <text x="${padL - 6}" y="${padT + 10}" text-anchor="end" fill="var(--muted)" font-size="10">${fmtShortUsd(maxVal)}</text>
+      <text x="${padL - 6}" y="${padT + pH / 2}" text-anchor="end" fill="var(--muted)" font-size="10">${fmtShortUsd(maxVal / 2)}</text>
       <text x="${padL - 6}" y="${padT + pH}" text-anchor="end" fill="var(--muted)" font-size="10">$0</text>
       ${xLabels}
     </svg>`;
   }
+
+  const GP_CLASS_TIPS = {
+    "Liquidez T+0": "Dinero disponible en el día (por ejemplo fondos Money Market en pesos). Sirve de colchón para urgencias sin tener que vender inversiones en un mal momento.",
+    "Renta Fija USD": "Bonos y Obligaciones Negociables de empresas que pagan intereses en dólares en fechas conocidas. Aportan estabilidad y pagos previsibles.",
+    "Renta Variable": "Acciones y ETFs de EE. UU. (vía CEDEARs) como el S&P 500 o Nasdaq. Suben y bajan más en el corto plazo, pero históricamente generan el mayor crecimiento a largo plazo."
+  };
+
+  const GP_TICKER_TIPS = {
+    FIMA: "Fondo Común Money Market en pesos con rescate en el día (T+0). Rinde intereses diarios casi sin volatilidad; sirve como liquidez inmediata para emergencias.",
+    YM42D: "Obligación Negociable de YPF en dólares. Es un bono privado que paga cupones semestrales en USD y devuelve el capital al vencimiento.",
+    YM43O: "Obligación Negociable de YPF en dólares. Bono corporativo que paga intereses en USD y ayuda a generar flujo previsible.",
+    IRCPD: "Obligación Negociable de IRSA en dólares. Bono corporativo que paga intereses en dólares y diversifica fuera del sector petrolero.",
+    AO27D: "Bono soberano argentino en dólares (Ley Local) de plazo corto-medio con pagos periódicos en USD.",
+    AL30D: "Bono soberano argentino en dólares (Ley Local) con pagos semestrales y alta liquidez diaria en bolsa; mayor potencial de rendimiento con mayor volatilidad.",
+    GD30D: "Bono soberano argentino en dólares bajo Ley Nueva York con pagos semestrales en USD.",
+    SPY: "CEDEAR del ETF que agrupa las 500 empresas más grandes de EE. UU. (Apple, Microsoft, Amazon, Nvidia). Sigue al dólar CCL.",
+    QQQ: "CEDEAR del ETF Nasdaq-100, concentrado en las 100 mayores empresas tecnológicas y de crecimiento de EE. UU. Sigue al dólar CCL.",
+    NVDA: "CEDEAR de Nvidia, líder global en chips e inteligencia artificial. Alta potencia de crecimiento con mayor volatilidad que un índice."
+  };
 
   function renderGoalPlan(data) {
     state.goalPlan.result = data;
@@ -1364,7 +1397,7 @@
       : (data.selected_profile === "agresivo" ? "badge-warn" : "badge-info");
     $("gp-profile-badge").className = `badge ${profClass}`;
     $("gp-profile-badge").textContent = data.profile_label || data.selected_profile;
-    $("gp-score-badge").textContent = `Puntaje riesgo: ${data.risk_score}/100`;
+    $("gp-score-badge").innerHTML = `Puntaje riesgo: ${data.risk_score}/100 <span class="help-icon" style="width:13px;height:13px;font-size:9px;border-color:currentColor;color:inherit;">?</span>`;
     $("gp-verdict").textContent = data.verdict_es || "";
 
     document.querySelectorAll("[data-gp-prof]").forEach((b) => {
@@ -1385,11 +1418,11 @@
     const pr = data.projected || {};
     const rates = data.rates_pct || {};
     $("gp-kpi-base").textContent = fmtUsd(pr.base_usd);
-    $("gp-kpi-range").textContent = `Pesimista (${rates.pessimistic}%): ${fmtUsd(pr.pessimistic_usd)} · Opt (${rates.optimistic}%): ${fmtUsd(pr.optimistic_usd)}`;
+    $("gp-kpi-range").textContent = `Pesimista (${rates.pessimistic}%/año): ${fmtUsd(pr.pessimistic_usd)} · Optimista (${rates.optimistic}%/año): ${fmtUsd(pr.optimistic_usd)}`;
     $("gp-kpi-target").textContent = fmtUsd(data.target_capital_usd);
     $("gp-kpi-cov").textContent = `Cobertura estimada: ${pr.goal_coverage_pct}% en ${data.target_years} años`;
     $("gp-kpi-contrib").textContent = fmtUsd(pr.total_contributed_usd);
-    $("gp-kpi-compound").textContent = `+${fmtUsd(pr.compound_gain_usd)} ganado por interés compuesto`;
+    $("gp-kpi-compound").textContent = `+${fmtUsd(pr.compound_gain_usd)} ganado por tu plata trabajando (interés compuesto)`;
     $("gp-kpi-income").textContent = `${fmtUsd(pr.estimated_monthly_income_4pct_usd)}/mes`;
     $("gp-kpi-income-sub").textContent = `Al 6% retiro: ${fmtUsd(pr.estimated_monthly_income_6pct_usd)}/mes`;
 
@@ -1403,19 +1436,26 @@
     $("gp-alloc-bar").innerHTML = clsEntries.map(([cls, pct], idx) =>
       `<div style="width:${pct}%; background:${COLORS[idx % COLORS.length]};" title="${esc(cls)}: ${pct}%"></div>`
     ).join("");
-    $("gp-class-legend").innerHTML = clsEntries.map(([cls, pct], idx) =>
-      `<span><strong style="color:${COLORS[idx % COLORS.length]};">●</strong> ${esc(cls)}: <strong>${pct}%</strong></span>`
-    ).join("");
+    $("gp-class-legend").innerHTML = clsEntries.map(([cls, pct], idx) => {
+      const clsTip = GP_CLASS_TIPS[cls] || `${cls}: representa el ${pct}% de tu cartera recomendada.`;
+      return `<span class="tip-pill" data-tip="${esc(clsTip)}"><strong style="color:${COLORS[idx % COLORS.length]};">●</strong> ${esc(cls)}: <strong>${pct}%</strong> <span class="help-icon" style="width:13px;height:13px;font-size:9px;">?</span></span>`;
+    }).join("");
 
-    $("gp-tbody").innerHTML = (data.allocations || []).map((a) => `
-      <tr>
-        <td><strong>${esc(a.ticker)}</strong><div class="muted" style="font-size:11px;">${esc(a.nombre)}</div></td>
+    $("gp-tbody").innerHTML = (data.allocations || []).map((a) => {
+      const instMatch = (state.snapshot?.instruments || []).find((x) => x.id === a.ticker);
+      const rowTip = GP_TICKER_TIPS[a.ticker]
+        || instMatch?.tooltip_es
+        || `${a.nombre} (${a.asset_class}): ${a.role_es}. Peso sugerido ${a.weight_pct}%.`;
+      return `
+      <tr data-tip="${esc(rowTip)}">
+        <td><strong>${esc(a.ticker)}</strong> <span class="help-icon" style="vertical-align:middle;">?</span><div class="muted" style="font-size:11px;">${esc(a.nombre)}</div></td>
         <td><span class="badge badge-info">${esc(a.asset_class)}</span><div class="muted" style="font-size:11px; margin-top:2px;">${esc(a.role_es)}</div></td>
         <td class="right"><strong>${a.weight_pct}%</strong></td>
         <td class="right">${fmtUsd(a.initial_usd)}<div class="muted" style="font-size:11px;">${a.unit_label || fmtArs(a.initial_ars)}</div></td>
         <td class="right">${fmtUsd(a.monthly_dca_usd)}/mes<div class="muted" style="font-size:11px;">${fmtArs(a.monthly_dca_ars)}/mes</div></td>
       </tr>
-    `).join("");
+    `;
+    }).join("");
 
     $("btn-import-goal-plan").disabled = !(data.holdings_for_import && data.holdings_for_import.length);
   }
