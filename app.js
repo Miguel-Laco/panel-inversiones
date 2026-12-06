@@ -448,19 +448,25 @@
   function simulateFeaturedPreview(inst, amountUsd) {
     const fee = calcFee(amountUsd, inst.kind, state.sim.broker, state.sim.customFee);
     if (inst.kind === "fci") {
-      const ars = amountUsd * getMep();
-      const tea = Number(inst.tea || inst.tna || 18);
-      return { isArs: true, gain: ars * (tea / 100) };
+      const isArs = inst.currency !== "USD";
+      const rate = inst.tea ?? inst.tna;
+      if (rate == null) return { isArs, gain: null, horizonTag: "Variable" };
+      const base = isArs ? amountUsd * getMep() : amountUsd;
+      return { isArs, gain: base * (Number(rate) / 100), horizonTag: "en 1 año" };
     }
     if (inst.kind === "cedear" || inst.kind === "us_stock" || inst.kind === "arg_stock") {
       const total = fee.netAmount * Math.pow(1.09, 3);
-      return { isArs: false, gain: total - amountUsd };
+      return { isArs: false, gain: total - amountUsd, horizonTag: "est. 3 años" };
     }
     const px = Number(inst.price_live || 0);
-    if (px <= 0 || !inst.cashflows?.length) return { isArs: false, gain: 0 };
+    if (px <= 0 || !inst.cashflows?.length) return { isArs: false, gain: 0, horizonTag: "a vto." };
     const blocks = fee.netAmount / px;
     const total = inst.cashflows.reduce((a, c) => a + Number(c.monto || 0) * blocks, 0);
-    return { isArs: false, gain: total - amountUsd };
+    return {
+      isArs: false,
+      gain: total - amountUsd,
+      horizonTag: inst.maturity ? `a ${String(inst.maturity).slice(0, 4)}` : "a vto."
+    };
   }
 
   async function refreshDiscover() {
@@ -490,10 +496,22 @@
     $("featured-cards").innerHTML = list.map((inst, idx) => {
       const active = inst.id === state.sim.selectedTicker;
       const prev = simulateFeaturedPreview(inst, state.sim.amountUsd);
-      const gainStr = prev.isArs ? `+${fmtArs(prev.gain)}` : `+${fmtUsd(prev.gain)}`;
-      const rateStr = (inst.kind === "cedear" || inst.kind === "arg_stock")
-        ? `Renta Variable · ${esc(inst.sector || "")}`
-        : (inst.kind === "fci" ? `TEA ${(inst.tea || inst.tna || 0).toFixed(1)}% ${inst.currency}` : `TIR ${(inst.tir || 0).toFixed(1)}% USD`);
+      let gainHtml = `<span class="muted" style="font-weight:600;">Rend. variable</span>`;
+      if (prev.gain != null) {
+        const prefix = prev.gain >= 0 ? "+" : "";
+        const valStr = prev.isArs ? `${prefix}${fmtArs(prev.gain)}` : `${prefix}${fmtUsd(prev.gain)}`;
+        gainHtml = `<span class="tabular ${prev.gain >= 0 ? "success" : "danger"}" style="font-weight:700;">${valStr}</span> <span class="muted" style="font-size:10.5px; font-weight:500;">${esc(prev.horizonTag || "")}</span>`;
+      }
+      let rateStr;
+      if (inst.kind === "cedear" || inst.kind === "arg_stock") {
+        rateStr = `Renta Variable · ${esc(inst.sector || "")}`;
+      } else if (inst.kind === "fci") {
+        const rVal = inst.tea ?? inst.tna;
+        rateStr = rVal != null ? `TEA ${Number(rVal).toFixed(1)}% ${esc(inst.currency)}` : `Rend. variable ${esc(inst.currency)}`;
+      } else {
+        const matYr = inst.maturity ? ` · ${String(inst.maturity).slice(0, 4)}` : "";
+        rateStr = `TIR ${Number(inst.tir || 0).toFixed(1)}% USD${matYr}`;
+      }
       return `
         <button type="button" class="inst-card ${active ? "active" : ""}" data-select-inst="${esc(inst.id)}" data-tip="${esc(inst.tooltip_es)}">
           <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -501,9 +519,9 @@
             <span style="width:9px; height:9px; border-radius:50%; background:${COLORS[idx % COLORS.length]};"></span>
           </div>
           <div style="font-size:14.5px; font-weight:700; margin-top:4px;">${esc(inst.name)}</div>
-          <div style="display:flex; justify-content:space-between; margin-top:10px; padding-top:8px; border-top:1px solid var(--border); font-size:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:baseline; gap:6px; margin-top:10px; padding-top:8px; border-top:1px solid var(--border); font-size:12px;">
             <span class="muted">${rateStr}</span>
-            <span class="tabular success" style="font-weight:700;">${gainStr}</span>
+            <span>${gainHtml}</span>
           </div>
         </button>
       `;
@@ -587,7 +605,8 @@
       isArs = d.currency !== "USD";
       const base = isArs ? amountUsd * mep : amountUsd;
       investDisp = base;
-      const tea = Number(d.tea || d.tna || 18);
+      const hasKnownRate = d.tea != null || d.tna != null;
+      const tea = Number(hasKnownRate ? (d.tea ?? d.tna) : (isArs ? 18.0 : 5.0));
       const mRate = Math.pow(1 + tea / 100, 1 / 12) - 1;
       let bal = base;
       for (let m = 1; m <= 12; m++) {
@@ -600,8 +619,8 @@
       }
       totalDisp = bal;
       nomText = `VCP: ${isArs ? fmtArs(d.price_live) : fmtUsd(d.price_live)} · T+${d.plazo_liq_dias ?? 0}`;
-      horizonText = "Proyección 12 meses";
-      rateText = `TEA ${tea.toFixed(1)}%`;
+      horizonText = hasKnownRate ? "Proyección 12 meses" : "Estimación de referencia (fondo variable)";
+      rateText = hasKnownRate ? `TEA ${tea.toFixed(1)}%` : `~${tea.toFixed(1)}% ${isArs ? "ARS" : "USD"} (var.)`;
       nextText = "Rescate según plazo del fondo";
       $("det-price-tag").textContent = `VCP unitario: ${isArs ? fmtArs(d.price_live) : fmtUsd(d.price_live)}`;
       $("det-chart-title").textContent = "Rendimiento mensual estimado (12 meses)";
@@ -1049,29 +1068,42 @@
     list.innerHTML = cards.join("") || `<div class="muted">Sin novedades.</div>`;
   }
 
-  /* ---------- Comparador (mismo horizonte exacto) ---------- */
+  /* ---------- Comparador (mismo horizonte exacto, USD vs ARS separados) ---------- */
   function renderComparison() {
     const insts = state.discover?.instruments || state.snapshot?.instruments || [];
     const amountUsd = state.sim.amountUsd;
     const years = state.comparador.horizonYears;
+    const mep = getMep();
+    const amountArs = amountUsd * mep;
     $("comp-amount").textContent = fmtUsd(amountUsd);
 
-    const rows = insts.map((inst, idx) => {
+    const usdRows = [];
+    const arsRows = [];
+    const scatterItems = [];
+
+    insts.forEach((inst) => {
       const fee = calcFee(amountUsd, inst.kind, state.sim.broker, state.sim.customFee);
-      let annualPct = Number(inst.tir || 9.0);
-      let note = `Proyectado a ${years} año(s)`;
-      if (inst.kind === "fci") {
-        // Real USD equivalent assuming flat MEP vs current TEA (noted explicitly as ARS rate)
-        annualPct = Number(inst.tea || inst.tna || 18.0);
-        const eqArs = (amountUsd * getMep()) * Math.pow(1 + annualPct / 100, years);
-        const eqUsd = eqArs / getMep();
-        const gainPct = ((eqUsd - amountUsd) / amountUsd) * 100;
-        return {
-          inst, idx, eqUsd, gainPct,
-          note: `En ARS al ${annualPct.toFixed(1)}% TEA (asumiendo dólar constante; si sube el dólar cambia en USD)`
-        };
+      if (inst.kind === "fci" && inst.currency !== "USD") {
+        const annualPct = Number(inst.tea || inst.tna || 18.0);
+        const eqArs = amountArs * Math.pow(1 + annualPct / 100, years);
+        const gainPct = ((eqArs - amountArs) / amountArs) * 100;
+        arsRows.push({
+          inst,
+          eqArs,
+          gainPct,
+          note: `En ARS al ${annualPct.toFixed(1)}% TEA nominal (${years} año(s)) · en USD depende de la suba del dólar`
+        });
+        return;
       }
-      if (inst.kind === "on" || inst.kind === "bond") {
+
+      let annualPct = Number(inst.tir || (inst.kind === "fci" ? 5.0 : 9.0));
+      let note = `Proyectado a ${years} año(s) en USD`;
+      if (inst.kind === "fci") {
+        annualPct = Number(inst.tea || inst.tna || 5.0);
+        note = inst.tea || inst.tna
+          ? `FCI en USD al ${annualPct.toFixed(1)}% TEA (${years} año(s))`
+          : `FCI en USD · estimación de referencia ${annualPct.toFixed(1)}% anual`;
+      } else if (inst.kind === "on" || inst.kind === "bond") {
         if (inst.maturity) {
           const matDate = new Date(inst.maturity);
           const yrsToMat = (matDate - new Date()) / (365 * 86400 * 1000);
@@ -1081,19 +1113,20 @@
             note = `Proyectado a ${years} años a TIR actual (${annualPct.toFixed(1)}% anual USD)`;
           }
         }
+        scatterItems.push(inst);
       } else {
         annualPct = 9.0;
         note = `Referencia histórica de renta variable (9,0% anual en USD, no garantizado)`;
+        scatterItems.push(inst);
       }
 
       const eqUsd = fee.netAmount * Math.pow(1 + annualPct / 100, years);
       const gainPct = ((eqUsd - amountUsd) / amountUsd) * 100;
-      return { inst, idx, eqUsd, gainPct, note };
+      usdRows.push({ inst, eqUsd, gainPct, note });
     });
 
-    // Benchmarks en vivo del mismo horizonte (Tesoro EE. UU. 10Y + Plazo Fijo)
+    // Benchmarks en vivo del mismo horizonte (Tesoro EE. UU. 10Y en USD + Plazo Fijo en ARS)
     const extras = state.snapshot?.extras || {};
-    const scatterItems = [...insts.filter((i) => i.kind !== "fci")];
     const us10Yield = Number(extras.us_10y_treasury?.yield_pct);
     if (us10Yield > 0) {
       const eqUs10 = amountUsd * Math.pow(1 + us10Yield / 100, years);
@@ -1105,9 +1138,8 @@
         risk_level: 1.0,
         tooltip_es: "Bono del Tesoro estadounidense a 10 años (FRED). Es la referencia global libre de riesgo para medir cuánto extra paga invertir en Argentina."
       };
-      rows.push({
+      usdRows.push({
         inst: us10Inst,
-        idx: rows.length,
         eqUsd: eqUs10,
         gainPct: ((eqUs10 - amountUsd) / amountUsd) * 100,
         note: `Referencia global sin riesgo USD al ${us10Yield.toFixed(2)}% anual (${years} año(s))`
@@ -1117,25 +1149,28 @@
 
     const pfTna = Number(extras.plazo_fijo?.galicia_tna_pct || extras.plazo_fijo?.avg_tna_pct);
     if (pfTna > 0) {
-      const pfArs = (amountUsd * getMep()) * Math.pow(1 + pfTna / 100, years);
-      const eqPfUsd = pfArs / getMep();
-      rows.push({
+      const eqPfArs = amountArs * Math.pow(1 + pfTna / 100, years);
+      arsRows.push({
         inst: {
           id: "PF-ARS",
           name: `Plazo Fijo ${extras.plazo_fijo?.galicia_tna_pct ? "Galicia" : "Promedio"} (Ref. ARS)`,
           kind: "fci",
           tooltip_es: "Referencia de plazo fijo bancario en pesos informada al BCRA. En dólares reales depende de cuánto suba el tipo de cambio."
         },
-        idx: rows.length,
-        eqUsd: eqPfUsd,
-        gainPct: ((eqPfUsd - amountUsd) / amountUsd) * 100,
-        note: `En ARS al ${pfTna.toFixed(1)}% TNA (asumiendo dólar constante; si sube el dólar cambia en USD)`
+        eqArs: eqPfArs,
+        gainPct: ((eqPfArs - amountArs) / amountArs) * 100,
+        note: `En ARS al ${pfTna.toFixed(1)}% TNA nominal (${years} año(s)) · en USD depende de la suba del dólar`
       });
     }
 
-    const maxUsd = Math.max(...rows.map((r) => r.eqUsd), 1);
+    usdRows.sort((a, b) => b.eqUsd - a.eqUsd);
+    arsRows.sort((a, b) => b.eqArs - a.eqArs);
 
-    $("comp-bars").innerHTML = rows.map(({ inst, idx, eqUsd, gainPct, note }) => {
+    const maxUsd = Math.max(...usdRows.map((r) => r.eqUsd), 1);
+    const maxArs = Math.max(...arsRows.map((r) => r.eqArs), 1);
+
+    let htmlBars = `<div class="muted" style="font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em;">En Dólares (USD) — comparables de igual a igual a ${years} año(s)</div>`;
+    htmlBars += usdRows.map(({ inst, eqUsd, gainPct, note }, idx) => {
       const w = Math.max(8, Math.round((eqUsd / maxUsd) * 100));
       const color = COLORS[idx % COLORS.length];
       return `
@@ -1148,6 +1183,25 @@
         </div>
       `;
     }).join("");
+
+    if (arsRows.length) {
+      htmlBars += `<div class="muted" style="font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">En Pesos (ARS) — tasa nominal en pesos (no comparable directo con USD)</div>`;
+      htmlBars += arsRows.map(({ inst, eqArs, gainPct, note }, idx) => {
+        const w = Math.max(8, Math.round((eqArs / maxArs) * 100));
+        const color = COLORS[(usdRows.length + idx) % COLORS.length];
+        return `
+          <div data-tip="${esc(inst.tooltip_es)}">
+            <div style="display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:2px; flex-wrap:wrap; gap:6px;">
+              <span><strong style="color:${color};">●</strong> <strong>${esc(inst.name)}</strong> <span class="muted">(${esc(note)})</span></span>
+              <span class="tabular"><strong>${fmtArs(eqArs)} ARS</strong> <span class="muted">(${gainPct >= 0 ? "+" : ""}${gainPct.toFixed(1)}% ARS)</span></span>
+            </div>
+            <div class="alloc-bar" style="height:10px;"><div style="width:${w}%; background:${color}; opacity:0.75;"></div></div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    $("comp-bars").innerHTML = htmlBars;
 
     const W = 580, H = 220, padL = 46, padB = 34, padT = 20, padR = 24;
     const pW = W - padL - padR, pH = H - padT - padB;
