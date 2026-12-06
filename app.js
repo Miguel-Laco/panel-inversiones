@@ -3,6 +3,7 @@
   const LS_PORTFOLIO = "inv_mcp_portfolio_v1";
   const LS_API_URL = "inv_mcp_api_url_v1";
   const LS_THEME = "inv_mcp_theme_v1";
+  const LS_GOAL_PLAN = "inv_mcp_goal_plan_v1";
   const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
 
   const BROKERS = {
@@ -43,6 +44,24 @@
     pulse: {
       data: null,
       region: "all"
+    },
+    goalPlan: {
+      step: 1,
+      goalType: "retiro",
+      currency: "USD",
+      age: 35,
+      targetYears: 20,
+      initialAmount: 3000,
+      monthlyContribution: 300,
+      targetMonthlyIncome: 1500,
+      targetCapital: 150000,
+      emergencyFund: "parcial",
+      incomeStability: "estable",
+      drawdownReaction: "espero",
+      experience: "basica",
+      broker: "iol_gold",
+      profileOverride: null,
+      result: null
     },
     portfolio: []
   };
@@ -1228,6 +1247,222 @@
     </svg>`;
   }
 
+  /* ---------- Mi Plan (Objetivos y Retiro) ---------- */
+  function saveGoalPlanLocal() {
+    const gp = state.goalPlan;
+    const toSave = {
+      goalType: gp.goalType,
+      currency: gp.currency,
+      age: gp.age,
+      targetYears: gp.targetYears,
+      initialAmount: gp.initialAmount,
+      monthlyContribution: gp.monthlyContribution,
+      targetMonthlyIncome: gp.targetMonthlyIncome,
+      targetCapital: gp.targetCapital,
+      emergencyFund: gp.emergencyFund,
+      incomeStability: gp.incomeStability,
+      drawdownReaction: gp.drawdownReaction,
+      experience: gp.experience,
+      broker: gp.broker,
+      profileOverride: gp.profileOverride
+    };
+    localStorage.setItem(LS_GOAL_PLAN, JSON.stringify(toSave));
+  }
+
+  function loadGoalPlanLocal() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_GOAL_PLAN) || "null");
+      if (saved && typeof saved === "object") {
+        Object.assign(state.goalPlan, saved);
+      }
+    } catch { /* ignore */ }
+  }
+
+  function syncGoalWizardUi() {
+    const gp = state.goalPlan;
+    $("gp-age").value = gp.age;
+    $("gp-years").value = gp.targetYears;
+    $("gp-target-age-hint").textContent = `Meta estimada a los ${Number(gp.age) + Number(gp.targetYears)} años`;
+    $("gp-initial").value = gp.initialAmount;
+    $("gp-monthly").value = gp.monthlyContribution;
+    $("gp-target-income").value = gp.targetMonthlyIncome;
+    $("gp-target-capital").value = gp.targetCapital;
+    $("gp-broker").value = gp.broker || "iol_gold";
+
+    $("gp-curr-usd").classList.toggle("active", gp.currency === "USD");
+    $("gp-curr-ars").classList.toggle("active", gp.currency !== "USD");
+
+    const needsIncome = gp.goalType === "retiro" || gp.goalType === "renta";
+    $("gp-income-wrap").classList.toggle("hidden", !needsIncome);
+    $("gp-capital-wrap").classList.toggle("hidden", needsIncome);
+
+    document.querySelectorAll("[data-gp-goal]").forEach((b) => b.classList.toggle("active", b.dataset.gpGoal === gp.goalType));
+    document.querySelectorAll("[data-gp-ef]").forEach((b) => b.classList.toggle("active", b.dataset.gpEf === gp.emergencyFund));
+    document.querySelectorAll("[data-gp-inc]").forEach((b) => b.classList.toggle("active", b.dataset.gpInc === gp.incomeStability));
+    document.querySelectorAll("[data-gp-dd]").forEach((b) => b.classList.toggle("active", b.dataset.gpDd === gp.drawdownReaction));
+    document.querySelectorAll("[data-gp-exp]").forEach((b) => b.classList.toggle("active", b.dataset.gpExp === gp.experience));
+
+    setGoalStep(gp.step || 1);
+  }
+
+  function setGoalStep(step) {
+    const s = Math.max(1, Math.min(3, step));
+    state.goalPlan.step = s;
+    [1, 2, 3].forEach((n) => $(`gp-step-${n}`).classList.toggle("hidden", n !== s));
+    document.querySelectorAll("[data-gp-step-btn]").forEach((b) => {
+      b.classList.toggle("active", parseInt(b.dataset.gpStepBtn, 10) === s);
+    });
+    const labels = ["Objetivo y horizonte", "Tus números actuales", "Capacidad y tolerancia al riesgo"];
+    $("gp-step-status").textContent = `Paso ${s} de 3 · ${labels[s - 1]}`;
+    $("gp-prev").classList.toggle("hidden", s === 1);
+    $("gp-next").classList.toggle("hidden", s === 3);
+    $("gp-submit").classList.toggle("hidden", s !== 3);
+  }
+
+  function renderGoalProjectionSvg(series, targetUsd) {
+    if (!series?.length) return "";
+    const W = 640, H = 225, padL = 58, padR = 20, padT = 18, padB = 34;
+    const pW = W - padL - padR, pH = H - padT - padB;
+    const maxVal = Math.max(
+      targetUsd || 0,
+      ...series.map((p) => Number(p.optimistic_usd || p.base_usd || 0)),
+      1
+    );
+    const n = series.length;
+    const xAt = (i) => padL + (n > 1 ? (i / (n - 1)) * pW : pW / 2);
+    const yAt = (v) => padT + pH - (Math.max(0, Number(v || 0)) / maxVal) * pH;
+
+    const poly = (key) => series.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p[key]).toFixed(1)}`).join(" ");
+    const bandTop = series.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p.optimistic_usd).toFixed(1)}`);
+    const bandBot = [...series].reverse().map((p, i) => `${xAt(n - 1 - i).toFixed(1)},${yAt(p.pessimistic_usd).toFixed(1)}`);
+
+    const targetY = targetUsd > 0 ? yAt(targetUsd) : null;
+    const labelIdx = n > 6 ? [0, Math.floor((n - 1) / 3), Math.floor((2 * (n - 1)) / 3), n - 1] : series.map((_, i) => i);
+    const xLabels = labelIdx.map((i) => `<text x="${xAt(i)}" y="${H - 10}" text-anchor="middle" fill="var(--muted)" font-size="10.5">Año ${series[i].year} (${series[i].age}a)</text>`).join("");
+
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; min-width:440px; height:auto;">
+      <polygon points="${[...bandTop, ...bandBot].join(" ")}" fill="var(--accent-soft)" />
+      <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="var(--border)" />
+      ${targetY != null ? `<line x1="${padL}" y1="${targetY}" x2="${W - padR}" y2="${targetY}" stroke="var(--success)" stroke-width="1.5" stroke-dasharray="5 4" />
+        <text x="${W - padR}" y="${Math.max(padT + 10, targetY - 5)}" text-anchor="end" fill="var(--success)" font-size="10.5" font-weight="600">Meta USD ${Math.round(targetUsd).toLocaleString("es-AR")}</text>` : ""}
+      <polyline fill="none" stroke="var(--muted)" stroke-width="1.8" stroke-dasharray="4 3" points="${poly("contributed_usd")}" />
+      <polyline fill="none" stroke="var(--accent)" stroke-width="2.8" points="${poly("base_usd")}" />
+      <circle cx="${xAt(n - 1)}" cy="${yAt(series[n - 1].base_usd)}" r="4.5" fill="var(--accent)" />
+      <text x="${padL - 6}" y="${padT + 10}" text-anchor="end" fill="var(--muted)" font-size="10">$${Math.round(maxVal).toLocaleString("es-AR")}</text>
+      <text x="${padL - 6}" y="${padT + pH / 2}" text-anchor="end" fill="var(--muted)" font-size="10">$${Math.round(maxVal / 2).toLocaleString("es-AR")}</text>
+      <text x="${padL - 6}" y="${padT + pH}" text-anchor="end" fill="var(--muted)" font-size="10">$0</text>
+      ${xLabels}
+    </svg>`;
+  }
+
+  function renderGoalPlan(data) {
+    state.goalPlan.result = data;
+    $("gp-results").classList.remove("hidden");
+
+    const profClass = data.selected_profile === "conservador"
+      ? "badge-ok"
+      : (data.selected_profile === "agresivo" ? "badge-warn" : "badge-info");
+    $("gp-profile-badge").className = `badge ${profClass}`;
+    $("gp-profile-badge").textContent = data.profile_label || data.selected_profile;
+    $("gp-score-badge").textContent = `Puntaje riesgo: ${data.risk_score}/100`;
+    $("gp-verdict").textContent = data.verdict_es || "";
+
+    document.querySelectorAll("[data-gp-prof]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.gpProf === data.selected_profile);
+    });
+
+    const adviceHtml = [
+      ...(data.reasons_es || []).map((r) => `<div>• ${esc(r)}</div>`),
+      ...(data.warnings_es || []).map((w) => `<div class="warning">⚠ ${esc(w)}</div>`)
+    ].join("");
+    $("gp-advice-box").innerHTML = adviceHtml || "<div>Plan generado con precios en vivo.</div>";
+
+    const mUsd = Math.round(data.monthly_usd || 0);
+    $("gp-whatif-slider").max = String(Math.max(3000, mUsd * 3));
+    $("gp-whatif-slider").value = String(mUsd);
+    $("gp-whatif-val").textContent = `USD ${mUsd.toLocaleString("es-AR")}/mes`;
+
+    const pr = data.projected || {};
+    const rates = data.rates_pct || {};
+    $("gp-kpi-base").textContent = fmtUsd(pr.base_usd);
+    $("gp-kpi-range").textContent = `Pesimista (${rates.pessimistic}%): ${fmtUsd(pr.pessimistic_usd)} · Opt (${rates.optimistic}%): ${fmtUsd(pr.optimistic_usd)}`;
+    $("gp-kpi-target").textContent = fmtUsd(data.target_capital_usd);
+    $("gp-kpi-cov").textContent = `Cobertura estimada: ${pr.goal_coverage_pct}% en ${data.target_years} años`;
+    $("gp-kpi-contrib").textContent = fmtUsd(pr.total_contributed_usd);
+    $("gp-kpi-compound").textContent = `+${fmtUsd(pr.compound_gain_usd)} ganado por interés compuesto`;
+    $("gp-kpi-income").textContent = `${fmtUsd(pr.estimated_monthly_income_4pct_usd)}/mes`;
+    $("gp-kpi-income-sub").textContent = `Al 6% retiro: ${fmtUsd(pr.estimated_monthly_income_6pct_usd)}/mes`;
+
+    $("gp-chart").innerHTML = renderGoalProjectionSvg(data.yearly_series || [], data.target_capital_usd);
+
+    $("gp-fee-note").textContent = data.initial_usd > 0
+      ? `Inversión inicial total ${fmtUsd(data.initial_usd)} · Comisión estimada ${fmtUsd(data.initial_total_fee_usd)} · Aporte mensual ${fmtUsd(data.monthly_usd)} (MEP ${fmtArs(data.mep_rate)})`
+      : `Plan 100% desde cero con aporte mensual de ${fmtUsd(data.monthly_usd)}/mes (MEP ${fmtArs(data.mep_rate)})`;
+
+    const clsEntries = Object.entries(data.class_weights_pct || {});
+    $("gp-alloc-bar").innerHTML = clsEntries.map(([cls, pct], idx) =>
+      `<div style="width:${pct}%; background:${COLORS[idx % COLORS.length]};" title="${esc(cls)}: ${pct}%"></div>`
+    ).join("");
+    $("gp-class-legend").innerHTML = clsEntries.map(([cls, pct], idx) =>
+      `<span><strong style="color:${COLORS[idx % COLORS.length]};">●</strong> ${esc(cls)}: <strong>${pct}%</strong></span>`
+    ).join("");
+
+    $("gp-tbody").innerHTML = (data.allocations || []).map((a) => `
+      <tr>
+        <td><strong>${esc(a.ticker)}</strong><div class="muted" style="font-size:11px;">${esc(a.nombre)}</div></td>
+        <td><span class="badge badge-info">${esc(a.asset_class)}</span><div class="muted" style="font-size:11px; margin-top:2px;">${esc(a.role_es)}</div></td>
+        <td class="right"><strong>${a.weight_pct}%</strong></td>
+        <td class="right">${fmtUsd(a.initial_usd)}<div class="muted" style="font-size:11px;">${a.unit_label || fmtArs(a.initial_ars)}</div></td>
+        <td class="right">${fmtUsd(a.monthly_dca_usd)}/mes<div class="muted" style="font-size:11px;">${fmtArs(a.monthly_dca_ars)}/mes</div></td>
+      </tr>
+    `).join("");
+
+    $("btn-import-goal-plan").disabled = !(data.holdings_for_import && data.holdings_for_import.length);
+  }
+
+  async function runGoalPlan(keepWizardOpen = false) {
+    const gp = state.goalPlan;
+    gp.age = parseInt($("gp-age").value, 10) || 35;
+    gp.targetYears = parseInt($("gp-years").value, 10) || 20;
+    gp.initialAmount = parseFloat($("gp-initial").value) || 0;
+    gp.monthlyContribution = parseFloat($("gp-monthly").value) || 0;
+    gp.targetMonthlyIncome = parseFloat($("gp-target-income").value) || 1500;
+    gp.targetCapital = parseFloat($("gp-target-capital").value) || 150000;
+    gp.broker = $("gp-broker").value;
+    saveGoalPlanLocal();
+
+    $("gp-results").classList.remove("hidden");
+    $("gp-verdict").textContent = "Calculando tu plan con cotizaciones en vivo...";
+
+    try {
+      const data = await apiFetch("/api/portfolio/goal-plan", {
+        method: "POST",
+        body: JSON.stringify({
+          age: gp.age,
+          target_years: gp.targetYears,
+          goal_type: gp.goalType,
+          currency: gp.currency,
+          initial_amount: gp.initialAmount,
+          monthly_contribution: gp.monthlyContribution,
+          target_monthly_income: gp.targetMonthlyIncome,
+          target_capital: gp.targetCapital,
+          emergency_fund: gp.emergencyFund,
+          income_stability: gp.incomeStability,
+          drawdown_reaction: gp.drawdownReaction,
+          experience: gp.experience,
+          broker: gp.broker,
+          profile_override: gp.profileOverride
+        })
+      });
+      if (!keepWizardOpen) {
+        $("gp-wizard-card").classList.add("hidden");
+      }
+      renderGoalPlan(data);
+    } catch (err) {
+      $("gp-verdict").textContent = `No se pudo generar el plan: ${err.message}`;
+    }
+  }
+
   /* ---------- Init & Events ---------- */
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
@@ -1299,13 +1534,15 @@
     state.apiBase = savedUrl || state.defaultApiBase;
 
     loadPortfolioLocal();
+    loadGoalPlanLocal();
+    syncGoalWizardUi();
 
     // Navbar tabs
     document.querySelectorAll(".nav-link").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.activeTab = btn.dataset.tab;
         document.querySelectorAll(".nav-link").forEach((b) => b.classList.toggle("active", b === btn));
-        ["simulador", "mesames", "cartera", "comparador", "glosario"].forEach((t) => {
+        ["simulador", "mesames", "cartera", "comparador", "miplan"].forEach((t) => {
           $(`tab-${t}`).classList.toggle("hidden", t !== state.activeTab);
         });
         if (state.activeTab === "comparador") renderComparison();
@@ -1531,6 +1768,79 @@
       } finally {
         e.target.value = "";
       }
+    });
+
+    // Mi Plan (Objetivos y Retiro)
+    const updateAgeHint = () => {
+      const a = parseInt($("gp-age").value, 10) || 35;
+      const y = parseInt($("gp-years").value, 10) || 20;
+      $("gp-target-age-hint").textContent = `Meta estimada a los ${a + y} años`;
+    };
+    $("gp-age").addEventListener("input", updateAgeHint);
+    $("gp-years").addEventListener("input", updateAgeHint);
+
+    document.querySelectorAll("[data-gp-step-btn]").forEach((b) => {
+      b.addEventListener("click", () => setGoalStep(parseInt(b.dataset.gpStepBtn, 10)));
+    });
+    $("gp-prev").addEventListener("click", () => setGoalStep(state.goalPlan.step - 1));
+    $("gp-next").addEventListener("click", () => setGoalStep(state.goalPlan.step + 1));
+    $("gp-submit").addEventListener("click", () => {
+      state.goalPlan.profileOverride = null;
+      runGoalPlan(false);
+    });
+    $("gp-edit-wizard").addEventListener("click", () => {
+      $("gp-wizard-card").classList.remove("hidden");
+      setGoalStep(1);
+    });
+
+    document.querySelectorAll("[data-gp-goal]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.goalPlan.goalType = b.dataset.gpGoal;
+        syncGoalWizardUi();
+      });
+    });
+    $("gp-curr-usd").addEventListener("click", () => { state.goalPlan.currency = "USD"; syncGoalWizardUi(); });
+    $("gp-curr-ars").addEventListener("click", () => { state.goalPlan.currency = "ARS"; syncGoalWizardUi(); });
+
+    const bindGpChip = (attr, field) => {
+      document.querySelectorAll(`[data-${attr}]`).forEach((b) => {
+        b.addEventListener("click", () => {
+          const camel = attr.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+          state.goalPlan[field] = b.dataset[camel];
+          document.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle("active", x === b));
+        });
+      });
+    };
+    bindGpChip("gp-ef", "emergencyFund");
+    bindGpChip("gp-inc", "incomeStability");
+    bindGpChip("gp-dd", "drawdownReaction");
+    bindGpChip("gp-exp", "experience");
+
+    document.querySelectorAll("[data-gp-prof]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.goalPlan.profileOverride = b.dataset.gpProf;
+        runGoalPlan(true);
+      });
+    });
+
+    let gpWhatIfTimer = null;
+    $("gp-whatif-slider").addEventListener("input", () => {
+      const valUsd = parseFloat($("gp-whatif-slider").value) || 0;
+      $("gp-whatif-val").textContent = `USD ${Math.round(valUsd).toLocaleString("es-AR")}/mes`;
+      const mep = getMep();
+      const inputAmt = state.goalPlan.currency === "ARS" ? Math.round(valUsd * mep) : valUsd;
+      $("gp-monthly").value = inputAmt;
+      state.goalPlan.monthlyContribution = inputAmt;
+      clearTimeout(gpWhatIfTimer);
+      gpWhatIfTimer = setTimeout(() => runGoalPlan(true), 220);
+    });
+
+    $("btn-import-goal-plan").addEventListener("click", () => {
+      const holdings = state.goalPlan.result?.holdings_for_import || [];
+      if (!holdings.length) return;
+      state.portfolio = holdings;
+      savePortfolioLocal();
+      document.querySelector('.nav-link[data-tab="cartera"]').click();
     });
 
     await loadSnapshotAndBoot();

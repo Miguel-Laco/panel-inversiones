@@ -24,7 +24,7 @@
         <button type="button" class="nav-link" data-tab="mesames"><span class="tab-label-desktop">Cartera Mes a Mes</span><span class="tab-label-mobile">Mes a Mes</span></button>
         <button type="button" class="nav-link" data-tab="cartera">Mi Cartera</button>
         <button type="button" class="nav-link" data-tab="comparador">Comparador</button>
-        <button type="button" class="nav-link" data-tab="glosario">Glosario</button>
+        <button type="button" class="nav-link" data-tab="miplan">Mi Plan</button>
       </nav>
       <div class="nav-actions">
         <button id="btn-refresh" type="button" class="btn btn-sm" title="Actualizar cotizaciones ahora" aria-label="Actualizar cotizaciones"><span class="btn-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></span><span class="btn-label">Actualizar</span></button>
@@ -529,58 +529,249 @@
       </section>
     </section>
 
-    <!-- ==================== GLOSARIO ==================== -->
-    <section id="tab-glosario" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
-      <section class="card" style="display:flex; flex-direction:column; gap:12px;">
-        <div>
-          <h2 style="margin:0; font-size:16px;">Glosario</h2>
-          <p class="muted" style="margin:3px 0 0; font-size:12.5px;">
-            Guía rápida de los términos que vas a ver en todo el monitor financiero.
-          </p>
+    <!-- ==================== MI PLAN (OBJETIVOS Y RETIRO) ==================== -->
+    <section id="tab-miplan" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+      <section class="card" id="gp-wizard-card" style="display:flex; flex-direction:column; gap:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
+          <div>
+            <h2 style="margin:0; font-size:16px;">Planificador de Objetivos y Retiro</h2>
+            <p class="muted" style="margin:3px 0 0; font-size:12.5px;">
+              Respondé 3 pasos rápidos y armamos un plan de inversión a tu medida con montos concretos en activos reales (guardado solo en tu navegador).
+            </p>
+          </div>
+          <div class="wizard-steps">
+            <button type="button" class="wizard-step active" data-gp-step-btn="1">1. Objetivo</button>
+            <button type="button" class="wizard-step" data-gp-step-btn="2">2. Tus números</button>
+            <button type="button" class="wizard-step" data-gp-step-btn="3">3. Tu perfil</button>
+          </div>
         </div>
-        <div class="grid-3">
-          <div class="kpi kpi-alt">
-            <div style="font-weight:700; font-size:12.5px;">ON (Obligación Negociable)</div>
-            <p class="muted" style="margin:4px 0 0; font-size:12px;">Es un préstamo que le hacés a una empresa privada (ej. YPF, BBVA, Edenor). Te paga intereses en dólares en fechas fijas y devuelve el capital al vencer.</p>
+
+        <!-- Paso 1: Objetivo y horizonte -->
+        <div id="gp-step-1" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; flex-wrap:wrap; gap:12px;">
+            <div style="flex:1; min-width:140px;">
+              <div class="kpi-label">Tu edad actual</div>
+              <input id="gp-age" type="number" class="input tabular" min="18" max="85" value="35" style="width:100%; margin-top:4px; font-weight:700;" />
+            </div>
+            <div style="flex:1; min-width:180px;">
+              <div class="kpi-label">¿En cuántos años querés lograrlo?</div>
+              <input id="gp-years" type="number" class="input tabular" min="1" max="45" value="20" style="width:100%; margin-top:4px; font-weight:700;" />
+              <div id="gp-target-age-hint" class="kpi-sub">Meta a los 55 años</div>
+            </div>
           </div>
-          <div class="kpi kpi-alt">
-            <div style="font-weight:700; font-size:12.5px;">Bono Soberano (ej. AL30D / AO27D)</div>
-            <p class="muted" style="margin:4px 0 0; font-size:12px;">Igual que una ON, pero el emisor es el Estado Argentino. Suele ofrecer mayor TIR porque tiene mayor volatilidad y riesgo político.</p>
+          <div>
+            <div class="kpi-label" style="margin-bottom:6px;">¿Para qué estás armando este fondo?</div>
+            <div class="goal-choice-grid">
+              <button type="button" class="goal-choice active" data-gp-goal="retiro">
+                <strong>Jubilarme / Retiro anticipado</strong>
+                <span class="muted">Construir un capital que te genere una renta mensual en dólares al retirarte.</span>
+              </button>
+              <button type="button" class="goal-choice" data-gp-goal="renta">
+                <strong>Vivir de rentas / Ingreso extra</strong>
+                <span class="muted">Llegar a un capital que pague intereses o dividendos todos los meses.</span>
+              </button>
+              <button type="button" class="goal-choice" data-gp-goal="meta">
+                <strong>Meta puntual (vivienda / proyecto)</strong>
+                <span class="muted">Juntar una suma fija en dólares en una cantidad determinada de años.</span>
+              </button>
+              <button type="button" class="goal-choice" data-gp-goal="educacion">
+                <strong>Fondo educativo / Reserva familiar</strong>
+                <span class="muted">Ahorrar progresivamente para estudios, hijos o respaldo a futuro.</span>
+              </button>
+            </div>
           </div>
-          <div class="kpi kpi-alt">
-            <div style="font-weight:700; font-size:12.5px;">TIR (Tasa Interna de Retorno)</div>
-            <p class="muted" style="margin:4px 0 0; font-size:12px;">Es tu ganancia anual real si comprás hoy y conservás el bono o la ON hasta su vencimiento cobrando todos los pagos.</p>
+        </div>
+
+        <!-- Paso 2: Números y moneda -->
+        <div id="gp-step-2" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;">
+            <div>
+              <div class="kpi-label" style="margin-bottom:4px;">Moneda de tus montos</div>
+              <div class="segmented">
+                <button type="button" id="gp-curr-usd" class="active">USD</button>
+                <button type="button" id="gp-curr-ars">ARS</button>
+              </div>
+            </div>
+            <div>
+              <div class="kpi-label" style="margin-bottom:4px;">Dónde operás</div>
+              <select id="gp-broker" class="select">
+                <option value="iol_gold">IOL Gold</option>
+                <option value="iol_platinum">IOL Platinum</option>
+                <option value="iol_black">IOL Black</option>
+                <option value="galicia">Banco Galicia</option>
+                <option value="none">Sin comisiones</option>
+              </select>
+            </div>
           </div>
-          <div class="kpi kpi-alt">
-            <div style="font-weight:700; font-size:12.5px;">Paridad y Duration</div>
-            <p class="muted" style="margin:4px 0 0; font-size:12px;">Paridad menor a 100% indica que comprás con descuento. Duration mide el plazo promedio de recupero (menor duration = menor sensibilidad a caídas de precio).</p>
+          <div class="grid-3">
+            <div>
+              <div class="kpi-label">Capital inicial hoy</div>
+              <input id="gp-initial" type="number" class="input tabular" min="0" step="100" value="3000" style="width:100%; margin-top:4px; font-weight:700;" />
+              <div class="kpi-sub">Podés poner 0 si empezás desde cero</div>
+            </div>
+            <div>
+              <div class="kpi-label">Aporte mensual que podés sumar</div>
+              <input id="gp-monthly" type="number" class="input tabular" min="0" step="50" value="300" style="width:100%; margin-top:4px; font-weight:700;" />
+              <div class="kpi-sub">Constancia mes a mes (DCA)</div>
+            </div>
+            <div id="gp-income-wrap">
+              <div class="kpi-label" data-tip="Estimamos el capital necesario usando la regla conservadora del 4% anual de retiro en dólares para no agotar tu fondo.">¿Cuánto necesitás cobrar por mes? <span class="help-icon">?</span></div>
+              <input id="gp-target-income" type="number" class="input tabular" min="100" step="100" value="1500" style="width:100%; margin-top:4px; font-weight:700;" />
+              <div class="kpi-sub">Renta mensual objetivo al retiro</div>
+            </div>
+            <div id="gp-capital-wrap" class="hidden">
+              <div class="kpi-label">¿Cuánto capital total querés juntar?</div>
+              <input id="gp-target-capital" type="number" class="input tabular" min="1000" step="1000" value="150000" style="width:100%; margin-top:4px; font-weight:700;" />
+              <div class="kpi-sub">Meta total objetivo</div>
+            </div>
           </div>
-          <div class="kpi kpi-alt">
-            <div style="font-weight:700; font-size:12.5px;">CEDEAR (ej. SPY, NVDA, AAPL)</div>
-            <p class="muted" style="margin:4px 0 0; font-size:12px;">Certificado operado en Argentina que representa una fracción de una acción o ETF de EE. UU., valuado al dólar CCL.</p>
+        </div>
+
+        <!-- Paso 3: Cuestionario profesional de riesgo -->
+        <div id="gp-step-3" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="grid-2">
+            <div>
+              <div class="kpi-label" style="margin-bottom:6px;">¿Ya tenés un fondo de emergencia aparte (3 a 6 meses de gastos)?</div>
+              <div class="gp-toggle-group">
+                <button type="button" class="chip-filter" data-gp-ef="si">Sí, completo</button>
+                <button type="button" class="chip-filter active" data-gp-ef="parcial">Algo / Parcial</button>
+                <button type="button" class="chip-filter" data-gp-ef="no">No todavía</button>
+              </div>
+            </div>
+            <div>
+              <div class="kpi-label" style="margin-bottom:6px;">¿Cómo es tu situación de ingresos hoy?</div>
+              <div class="gp-toggle-group">
+                <button type="button" class="chip-filter active" data-gp-inc="estable">Estables / En relación o firma</button>
+                <button type="button" class="chip-filter" data-gp-inc="variable">Variables / Independiente</button>
+                <button type="button" class="chip-filter" data-gp-inc="sin_fijo">Sin ingreso fijo</button>
+              </div>
+            </div>
+            <div>
+              <div class="kpi-label" style="margin-bottom:6px;">Si en un mal año tu cartera baja 20% temporalmente, ¿qué hacés?</div>
+              <div class="gp-toggle-group">
+                <button type="button" class="chip-filter" data-gp-dd="compro">Aprovecho para comprar más</button>
+                <button type="button" class="chip-filter active" data-gp-dd="espero">Espero tranquilo a que recupere</button>
+                <button type="button" class="chip-filter" data-gp-dd="vendo">Me asusto y prefiero vender</button>
+              </div>
+            </div>
+            <div>
+              <div class="kpi-label" style="margin-bottom:6px;">Tu experiencia invirtiendo</div>
+              <div class="gp-toggle-group">
+                <button type="button" class="chip-filter" data-gp-exp="ninguna">Primera vez</button>
+                <button type="button" class="chip-filter active" data-gp-exp="basica">Intermedia (FCI / bonos / CEDEAR)</button>
+                <button type="button" class="chip-filter" data-gp-exp="avanzada">Avanzada</button>
+              </div>
+            </div>
           </div>
-          <div class="kpi kpi-alt">
-            <div style="font-weight:700; font-size:12.5px;">FCI (Fondo Común de Inversión)</div>
-            <p class="muted" style="margin:4px 0 0; font-size:12px;">Canasta administrada por profesionales. Los Money Market (FIMA) permiten rescatar en el día (T+0); los de renta fija o acciones varían según el mercado.</p>
-          </div>
-          <div class="kpi kpi-alt">
-            <div style="font-weight:700; font-size:12.5px;">RSI 14 (Fuerza Relativa)</div>
-            <p class="muted" style="margin:4px 0 0; font-size:12px;">Indicador de 0 a 100 para acciones: arriba de 70 sugiere que subió muy rápido (sobrecompra); debajo de 30 indica caída fuerte (sobreventa).</p>
-          </div>
-          <div class="kpi kpi-alt">
-            <div style="font-weight:700; font-size:12.5px;">Dólar MEP vs. Dólar CCL</div>
-            <p class="muted" style="margin:4px 0 0; font-size:12px;">El MEP se liquida en cuenta bancaria en Argentina; el CCL se utiliza como referencia para activos en el exterior y CEDEARs.</p>
-          </div>
-          <div class="kpi kpi-alt">
-            <div style="font-weight:700; font-size:12.5px;">Capital Residual y Amortización</div>
-            <p class="muted" style="margin:4px 0 0; font-size:12px;">Porcentaje del capital original del bono que todavía falta devolver. Si amortizó parte, ya estás entrando en la mitad o tramo final del título.</p>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-top:10px; border-top:1px solid var(--border);">
+          <div id="gp-step-status" class="muted" style="font-size:12px;">Paso 1 de 3 · Objetivo y horizonte</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="gp-prev" type="button" class="btn hidden">Anterior</button>
+            <button id="gp-next" type="button" class="btn btn-primary">Siguiente →</button>
+            <button id="gp-submit" type="button" class="btn btn-primary hidden">Armar mi plan</button>
           </div>
         </div>
       </section>
+
+      <!-- Resultados de Mi Plan -->
+      <div id="gp-results" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+        <section class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+            <div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <h2 id="gp-res-title" style="margin:0; font-size:16px;">Tu Plan Recomendado</h2>
+                <span id="gp-profile-badge" class="badge badge-ok"></span>
+                <span id="gp-score-badge" class="badge badge-info"></span>
+              </div>
+              <p id="gp-verdict" style="margin:6px 0 0; font-size:13px; font-weight:500;"></p>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <div class="segmented" id="gp-profile-switch">
+                <button type="button" data-gp-prof="conservador">Conservador</button>
+                <button type="button" data-gp-prof="equilibrado">Equilibrado</button>
+                <button type="button" data-gp-prof="agresivo">Agresivo</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="gp-advice-box" class="info-banner" style="display:flex; flex-direction:column; gap:4px;"></div>
+
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding-top:8px; border-top:1px solid var(--border);">
+            <div style="flex:1; min-width:220px;">
+              <div class="kpi-label">Simular otro aporte mensual: <strong id="gp-whatif-val" class="tabular" style="color:var(--text);">USD 300/mes</strong></div>
+              <input id="gp-whatif-slider" type="range" min="0" max="5000" step="50" value="300" style="width:100%; margin-top:4px;" />
+            </div>
+            <button id="gp-edit-wizard" type="button" class="btn btn-sm">Editar preguntas</button>
+          </div>
+        </section>
+
+        <section class="grid-4">
+          <div class="kpi">
+            <div class="kpi-label">Capital proyectado (base)</div>
+            <div class="kpi-value tabular success" id="gp-kpi-base">—</div>
+            <div class="kpi-sub tabular" id="gp-kpi-range">Pesimista / Optimista</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Tu meta objetivo</div>
+            <div class="kpi-value tabular" id="gp-kpi-target">—</div>
+            <div class="kpi-sub tabular" id="gp-kpi-cov">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">De tu bolsillo vs. Interés compuesto</div>
+            <div class="kpi-value tabular" id="gp-kpi-contrib">—</div>
+            <div class="kpi-sub tabular success" id="gp-kpi-compound">—</div>
+          </div>
+          <div class="kpi" data-tip="Renta mensual sustentable estimada al retirar 4% anual (preservando capital) o 6% anual (combinando rentas + consumo moderado).">
+            <div class="kpi-label">Renta mensual al retiro <span class="help-icon">?</span></div>
+            <div class="kpi-value tabular" id="gp-kpi-income">—</div>
+            <div class="kpi-sub tabular" id="gp-kpi-income-sub">—</div>
+          </div>
+        </section>
+
+        <section class="card" style="display:flex; flex-direction:column; gap:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <strong style="font-size:13px;">Crecimiento del patrimonio año a año (USD)</strong>
+            <span class="muted" style="font-size:11.5px;">Línea punteada verde: tu meta · Línea punteada gris: lo aportado de tu bolsillo</span>
+          </div>
+          <div id="gp-chart" class="chart-box"></div>
+        </section>
+
+        <section class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <strong style="font-size:13.5px;">Cartera recomendada con montos concretos</strong>
+              <div id="gp-fee-note" class="muted" style="font-size:11.5px;">Calculado con cotizaciones reales en vivo.</div>
+            </div>
+            <button id="btn-import-goal-plan" type="button" class="btn btn-primary btn-sm">Cargar inversión inicial en Mi Cartera</button>
+          </div>
+          <div id="gp-class-legend" style="display:flex; gap:10px; flex-wrap:wrap; font-size:12px;"></div>
+          <div id="gp-alloc-bar" class="alloc-bar"></div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Activo</th>
+                  <th>Rol en tu plan</th>
+                  <th class="right">Peso</th>
+                  <th class="right">Invertir hoy</th>
+                  <th class="right">Cada mes (DCA)</th>
+                </tr>
+              </thead>
+              <tbody id="gp-tbody" class="tabular"></tbody>
+            </table>
+          </div>
+          <div class="muted" style="font-size:11.5px;">
+            Proyecciones educativas en USD constantes basadas en tasas históricas orientativas; los rendimientos futuros no están garantizados.
+          </div>
+        </section>
+      </div>
     </section>
 
     <footer class="footer">
-      <span>Fuentes gratuitas en vivo: data912 · compararfondos · argentinadatos · Yahoo Finance · Google News</span>
+      <span>Fuentes gratuitas en vivo: Data912 · Bonistas · CompararFondos · ArgentinaDatos · BCRA · FRED · DolarApi · CriptoYa · Yahoo Finance</span>
       <span>Herramienta educativa y analítica · No constituye asesoramiento financiero regulado.</span>
     </footer>
   </div>
