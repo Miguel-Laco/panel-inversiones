@@ -35,11 +35,6 @@
       sectors: new Set(),
       sort: "featured"
     },
-    monthlyBuilder: {
-      data: null,
-      selectedIdx: 1,
-      styleFilters: new Set()
-    },
     comparador: {
       horizonYears: 3
     },
@@ -909,84 +904,6 @@
     });
   }
 
-  /* ---------- Cartera Mes a Mes ---------- */
-  async function runMonthlyBuilder() {
-    const btn = $("btn-build-monthly");
-    btn.disabled = true;
-    btn.textContent = "Calculando 3 opciones...";
-    $("mb-results").innerHTML = `<div class="card muted" style="grid-column:1/-1;">Buscando instrumentos escalonados...</div>`;
-    try {
-      const data = await apiFetch("/api/portfolio/monthly-builder", {
-        method: "POST",
-        body: JSON.stringify({
-          amount: parseFloat($("mb-amount").value || 3000),
-          currency: $("mb-currency").value,
-          broker: $("mb-broker").value,
-          months: parseInt($("mb-months").value, 10),
-          style_filters: Array.from(state.monthlyBuilder.styleFilters)
-        })
-      });
-      state.monthlyBuilder.data = data;
-      renderMonthlyBuilder();
-    } catch (err) {
-      $("mb-results").innerHTML = `<div class="card danger" style="grid-column:1/-1;">Error: ${esc(err.message)}</div>`;
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Armar 3 opciones en vivo";
-    }
-  }
-
-  function renderMonthlyBuilder() {
-    const data = state.monthlyBuilder.data;
-    if (!data || !data.options) return;
-    $("mb-results").innerHTML = data.options.map((opt, idx) => {
-      const active = idx === state.monthlyBuilder.selectedIdx;
-      return `
-        <button type="button" class="inst-card ${active ? "active" : ""}" data-mb-idx="${idx}" data-tip="${esc(opt.selection_criteria || opt.subtitle)}">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-            <span class="badge ${idx === 0 ? "badge-ok" : (idx === 1 ? "badge-info" : "badge-warn")}">${esc(opt.risk_label)}</span>
-            <span class="tabular" style="font-size:11.5px; font-weight:700;">${opt.months_covered}/${opt.months_horizon} meses</span>
-          </div>
-          <div style="font-size:15px; font-weight:700; margin-top:6px;">${esc(opt.title)}</div>
-          <p class="muted" style="font-size:12px; margin:4px 0 8px;">${esc(opt.subtitle)}</p>
-          <div style="display:flex; justify-content:space-between; padding-top:8px; border-top:1px solid var(--border); font-size:12px;">
-            <span>TIR RF: <strong>${opt.weighted_tir_pct ?? "—"}%</strong></span>
-            <span class="success tabular" style="font-weight:700;">+${fmtUsd(opt.net_gain_usd)}</span>
-          </div>
-        </button>
-      `;
-    }).join("");
-
-    document.querySelectorAll("[data-mb-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.monthlyBuilder.selectedIdx = parseInt(btn.dataset.mbIdx, 10);
-        renderMonthlyBuilder();
-      });
-    });
-
-    const sel = data.options[state.monthlyBuilder.selectedIdx];
-    if (!sel) return;
-    $("mb-detail-card").classList.remove("hidden");
-    $("mb-det-title").textContent = `${sel.title} — ${sel.months_covered} de ${sel.months_horizon} meses con cobro en USD`;
-    $("mb-det-sub").textContent = `Invertís ${fmtUsd(sel.gross_invest_usd)} (Comisión: ${fmtUsd(sel.fee_usd)}) · Cobros RF a vencimiento: ${fmtUsd(sel.total_to_collect_usd)} · Ganancia RF neta: +${fmtUsd(sel.net_gain_usd)}`;
-    $("mb-det-criteria").textContent = sel.selection_criteria || sel.subtitle;
-    $("mb-det-chart").innerHTML = renderBarSvg(
-      (sel.monthly_summary || []).map((m) => ({ ...m, label: fmtShortDate(m.month) })),
-      { valueKey: "total_usd", isArs: false, color: "var(--c2)" }
-    );
-    $("mb-det-tbody").innerHTML = (sel.allocations || []).map((a) => `
-      <tr>
-        <td><strong>${esc(a.ticker)}</strong></td>
-        <td class="muted">${esc(a.nombre)}</td>
-        <td class="right">${a.weight_pct}%</td>
-        <td class="right">${Number(a.nominales_vn).toLocaleString("es-AR")}</td>
-        <td class="right">${fmtUsd(a.amount_usd)}</td>
-        <td class="right success">${a.tir_live_pct != null ? a.tir_live_pct + "%" : "Renta Var."}</td>
-        <td class="right">${esc(a.vencimiento || "—")}</td>
-      </tr>
-    `).join("");
-  }
-
   /* ---------- Mi Cartera (localStorage) ---------- */
   function loadPortfolioLocal() {
     try {
@@ -1304,6 +1221,24 @@
         Object.assign(state.goalPlan, saved);
       }
     } catch { /* ignore */ }
+  }
+
+  function captureGoalWizardInputs() {
+    const gp = state.goalPlan;
+    const ageVal = parseInt($("gp-age")?.value, 10);
+    if (!Number.isNaN(ageVal) && ageVal > 0) gp.age = ageVal;
+    const yrsVal = parseInt($("gp-years")?.value, 10);
+    if (!Number.isNaN(yrsVal) && yrsVal > 0) gp.targetYears = yrsVal;
+    const initVal = parseFloat($("gp-initial")?.value);
+    if (!Number.isNaN(initVal) && initVal >= 0) gp.initialAmount = initVal;
+    const mVal = parseFloat($("gp-monthly")?.value);
+    if (!Number.isNaN(mVal) && mVal >= 0) gp.monthlyContribution = mVal;
+    const incVal = parseFloat($("gp-target-income")?.value);
+    if (!Number.isNaN(incVal) && incVal > 0) gp.targetMonthlyIncome = incVal;
+    const capVal = parseFloat($("gp-target-capital")?.value);
+    if (!Number.isNaN(capVal) && capVal > 0) gp.targetCapital = capVal;
+    const brVal = $("gp-broker")?.value;
+    if (brVal) gp.broker = brVal;
   }
 
   function syncGoalWizardUi() {
@@ -1830,11 +1765,10 @@
       btn.addEventListener("click", () => {
         state.activeTab = btn.dataset.tab;
         document.querySelectorAll(".nav-link").forEach((b) => b.classList.toggle("active", b === btn));
-        ["simulador", "mesames", "cartera", "comparador", "miplan"].forEach((t) => {
+        ["simulador", "cartera", "comparador", "miplan"].forEach((t) => {
           $(`tab-${t}`).classList.toggle("hidden", t !== state.activeTab);
         });
         if (state.activeTab === "comparador") renderComparison();
-        if (state.activeTab === "mesames" && !state.monthlyBuilder.data) runMonthlyBuilder();
         if (state.activeTab === "cartera") refreshPortfolio();
       });
     });
@@ -1971,25 +1905,6 @@
       }
     });
 
-    // Monthly Builder
-    document.querySelectorAll(".mb-style").forEach((b) => {
-      b.addEventListener("click", () => {
-        const st = b.dataset.style;
-        if (state.monthlyBuilder.styleFilters.has(st)) state.monthlyBuilder.styleFilters.delete(st);
-        else state.monthlyBuilder.styleFilters.add(st);
-        b.classList.toggle("active", state.monthlyBuilder.styleFilters.has(st));
-        runMonthlyBuilder();
-      });
-    });
-    $("btn-build-monthly").addEventListener("click", runMonthlyBuilder);
-    $("btn-load-mb-to-portfolio").addEventListener("click", () => {
-      const sel = state.monthlyBuilder.data?.options?.[state.monthlyBuilder.selectedIdx];
-      if (!sel) return;
-      state.portfolio = sel.holdings_for_import || [];
-      savePortfolioLocal();
-      document.querySelector('.nav-link[data-tab="cartera"]').click();
-    });
-
     // Comparador horizon
     document.querySelectorAll("#comp-horizon-group button").forEach((b) => {
       b.addEventListener("click", () => {
@@ -2060,19 +1975,34 @@
 
     // Mi Plan (Objetivos y Retiro)
     const updateAgeHint = () => {
-      const a = parseInt($("gp-age").value, 10) || 35;
-      const y = parseInt($("gp-years").value, 10) || 20;
+      captureGoalWizardInputs();
+      const a = state.goalPlan.age || 35;
+      const y = state.goalPlan.targetYears || 20;
       $("gp-target-age-hint").textContent = `Meta estimada a los ${a + y} años`;
     };
     $("gp-age").addEventListener("input", updateAgeHint);
     $("gp-years").addEventListener("input", updateAgeHint);
+    ["gp-initial", "gp-monthly", "gp-target-income", "gp-target-capital"].forEach((id) => {
+      $(id)?.addEventListener("input", captureGoalWizardInputs);
+    });
+    $("gp-broker").addEventListener("change", captureGoalWizardInputs);
 
     document.querySelectorAll("[data-gp-step-btn]").forEach((b) => {
-      b.addEventListener("click", () => setGoalStep(parseInt(b.dataset.gpStepBtn, 10)));
+      b.addEventListener("click", () => {
+        captureGoalWizardInputs();
+        setGoalStep(parseInt(b.dataset.gpStepBtn, 10));
+      });
     });
-    $("gp-prev").addEventListener("click", () => setGoalStep(state.goalPlan.step - 1));
-    $("gp-next").addEventListener("click", () => setGoalStep(state.goalPlan.step + 1));
+    $("gp-prev").addEventListener("click", () => {
+      captureGoalWizardInputs();
+      setGoalStep(state.goalPlan.step - 1);
+    });
+    $("gp-next").addEventListener("click", () => {
+      captureGoalWizardInputs();
+      setGoalStep(state.goalPlan.step + 1);
+    });
     $("gp-submit").addEventListener("click", () => {
+      captureGoalWizardInputs();
       state.goalPlan.profileOverride = null;
       runGoalPlan(false);
     });
@@ -2083,12 +2013,21 @@
 
     document.querySelectorAll("[data-gp-goal]").forEach((b) => {
       b.addEventListener("click", () => {
+        captureGoalWizardInputs();
         state.goalPlan.goalType = b.dataset.gpGoal;
         syncGoalWizardUi();
       });
     });
-    $("gp-curr-usd").addEventListener("click", () => { state.goalPlan.currency = "USD"; syncGoalWizardUi(); });
-    $("gp-curr-ars").addEventListener("click", () => { state.goalPlan.currency = "ARS"; syncGoalWizardUi(); });
+    $("gp-curr-usd").addEventListener("click", () => {
+      captureGoalWizardInputs();
+      state.goalPlan.currency = "USD";
+      syncGoalWizardUi();
+    });
+    $("gp-curr-ars").addEventListener("click", () => {
+      captureGoalWizardInputs();
+      state.goalPlan.currency = "ARS";
+      syncGoalWizardUi();
+    });
 
     const bindGpChip = (attr, field) => {
       document.querySelectorAll(`[data-${attr}]`).forEach((b) => {

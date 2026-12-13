@@ -21,7 +21,6 @@
       </div>
       <nav class="nav-links" role="tablist">
         <button type="button" class="nav-link active" data-tab="simulador">Simulador</button>
-        <button type="button" class="nav-link" data-tab="mesames"><span class="tab-label-desktop">Cartera Mes a Mes</span><span class="tab-label-mobile">Mes a Mes</span></button>
         <button type="button" class="nav-link" data-tab="cartera">Mi Cartera</button>
         <button type="button" class="nav-link" data-tab="comparador">Comparador</button>
         <button type="button" class="nav-link" data-tab="miplan">Mi Plan</button>
@@ -306,95 +305,6 @@
         <div id="pulse-news-list" class="grid-2"></div>
       </section>
     </main>
-
-    <!-- ==================== CARTERA MES A MES (3 OPCIONES) ==================== -->
-    <section id="tab-mesames" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
-      <section class="card" style="display:flex; flex-direction:column; gap:12px;">
-        <div>
-          <h2 style="margin:0; font-size:16px;">Armador de Cartera con Pagos Mes a Mes</h2>
-          <p class="muted" style="margin:3px 0 0; font-size:12.5px;">
-            Elegí tu monto, broker y filtros opcionales. El motor busca instrumentos líquidos con vencimientos escalonados para cubrir la mayor cantidad de meses posibles y genera siempre <strong>3 opciones</strong>:
-          </p>
-        </div>
-        <div class="info-banner">
-          <strong>¿Qué criterio usa cada opción?</strong>
-          <strong>Conservador</strong> prioriza empresas privadas (ONs) con paridad cercana a 100% y vencimiento corto;
-          <strong>Equilibrado</strong> combina ONs con bonos líquidos para maximizar meses cubiertos;
-          <strong>Mayor rendimiento</strong> busca las tasas más altas asumiendo mayor plazo o volatilidad. Si activás un rubro (Tecnológicas, Energía, etc.), combina 75% en renta fija USD escalonada + 25% en acciones/CEDEARs de ese sector.
-        </div>
-
-        <div style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px;">
-          <div>
-            <div class="kpi-label">Monto a invertir</div>
-            <div style="display:flex; gap:6px; margin-top:4px;">
-              <select id="mb-currency" class="select">
-                <option value="USD">USD</option>
-                <option value="ARS">ARS</option>
-              </select>
-              <input id="mb-amount" type="number" class="input tabular" value="3000" min="200" step="100" style="width:130px; font-weight:700;" />
-            </div>
-          </div>
-          <div>
-            <div class="kpi-label">Dónde operás</div>
-            <select id="mb-broker" class="select" style="margin-top:4px;">
-              <option value="iol_gold">IOL Gold (0,50%)</option>
-              <option value="iol_platinum">IOL Platinum (0,30%)</option>
-              <option value="iol_black">IOL Black (0,10%)</option>
-              <option value="galicia">Banco Galicia</option>
-              <option value="none">Sin comisiones</option>
-            </select>
-          </div>
-          <div>
-            <div class="kpi-label">Horizonte</div>
-            <select id="mb-months" class="select" style="margin-top:4px;">
-              <option value="12" selected>Próximos 12 meses</option>
-              <option value="18">Próximos 18 meses</option>
-              <option value="24">Próximos 24 meses</option>
-            </select>
-          </div>
-          <button id="btn-build-monthly" type="button" class="btn btn-primary">Armar 3 opciones en vivo</button>
-        </div>
-
-        <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding-top:8px; border-top:1px solid var(--border);">
-          <span class="muted" style="font-size:11.5px; font-weight:600;">Combinar enfoque:</span>
-          <button type="button" class="chip-filter mb-style" data-style="solo_ons">Solo empresas privadas (ONs)</button>
-          <button type="button" class="chip-filter mb-style" data-style="tecnologia">+ Tecnológicas (25%)</button>
-          <button type="button" class="chip-filter mb-style" data-style="energia">+ Energía (25%)</button>
-          <button type="button" class="chip-filter mb-style" data-style="bancos">+ Bancos (25%)</button>
-          <button type="button" class="chip-filter mb-style" data-style="industria">+ Industria (25%)</button>
-        </div>
-      </section>
-
-      <div id="mb-results" class="grid-3"></div>
-
-      <section id="mb-detail-card" class="card hidden" style="display:flex; flex-direction:column; gap:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <div>
-            <h3 id="mb-det-title" style="margin:0; font-size:15px;"></h3>
-            <p id="mb-det-sub" class="muted" style="margin:2px 0 0; font-size:12px;"></p>
-          </div>
-          <button id="btn-load-mb-to-portfolio" type="button" class="btn btn-primary btn-sm">Cargar esta opción en Mi Cartera</button>
-        </div>
-        <div id="mb-det-criteria" class="info-banner"></div>
-        <div id="mb-det-chart" class="chart-box"></div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Ticker</th>
-                <th>Instrumento</th>
-                <th class="right">Peso</th>
-                <th class="right">Nominales / Cant.</th>
-                <th class="right">Monto USD</th>
-                <th class="right">TIR anual</th>
-                <th class="right">Vencimiento</th>
-              </tr>
-            </thead>
-            <tbody id="mb-det-tbody" class="tabular"></tbody>
-          </table>
-        </div>
-      </section>
-    </section>
 
     <!-- ==================== MI CARTERA (PRIVADA EN LOCALSTORAGE) ==================== -->
     <section id="tab-cartera" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
