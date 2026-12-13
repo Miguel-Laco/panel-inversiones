@@ -5,6 +5,7 @@
   const LS_THEME = "inv_mcp_theme_v1";
   const LS_GOAL_PLAN = "inv_mcp_goal_plan_v1";
   const LS_AUTH = "inv_mcp_auth_v1";
+  const LS_ALERTS = "inv_mcp_alerts_v1";
   const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
 
   const BROKERS = {
@@ -21,7 +22,12 @@
     auth: null,
     snapshot: null,
     discover: null,
-    activeTab: "simulador",
+    activeTab: "resumen",
+    dashHorizon: "1y",
+    lastPortfolioEval: null,
+    lastPortfolioCf: null,
+    alerts: [],
+    opSide: "buy",
     quotesLoadedAt: null,
     newsLoadedAt: null,
     sim: {
@@ -348,6 +354,124 @@
     </svg>`;
   }
 
+  function renderDonutSvg(weightsMap, totalUsd = 0) {
+    const entries = Object.entries(weightsMap || {}).filter(([, pct]) => Number(pct) > 0);
+    if (!entries.length) {
+      return `<div class="muted" style="font-size:12.5px; text-align:center; padding:18px;">Agregá activos en Mi Cartera o tocá <strong>+ Operación</strong> para ver la distribución.</div>`;
+    }
+    const size = 158;
+    const cx = size / 2, cy = size / 2, r = 56, strokeW = 20;
+    const circ = 2 * Math.PI * r;
+    let offset = 0;
+    const segs = entries.map(([label, pct], idx) => {
+      const val = Math.max(0, Number(pct));
+      const len = (val / 100) * circ;
+      const color = COLORS[idx % COLORS.length];
+      const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="${color}" stroke-width="${strokeW}" stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" data-tip="${esc(label)}: ${val.toFixed(1)}%" style="cursor:pointer;" />`;
+      offset += len;
+      return seg;
+    }).join("");
+
+    const centerVal = totalUsd >= 1000
+      ? `$${(totalUsd / 1000).toFixed(1)}k`
+      : `$${Math.round(totalUsd).toLocaleString("es-AR")}`;
+
+    const legend = entries.map(([label, pct], idx) => `
+      <span class="donut-leg-item" data-tip="${esc(label)}: ${Number(pct).toFixed(1)}% de la cartera">
+        <span class="donut-dot" style="background:${COLORS[idx % COLORS.length]};"></span>
+        <span>${esc(label)}</span>
+        <strong class="tabular">${Number(pct).toFixed(0)}%</strong>
+      </span>
+    `).join("");
+
+    return `<div class="donut-wrap">
+      <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="display:block; flex-shrink:0;">
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="var(--surface-elev)" stroke-width="${strokeW}" />
+        ${segs}
+        <text x="${cx}" y="${cy - 3}" text-anchor="middle" fill="var(--text)" font-size="16" font-weight="800">${esc(centerVal)}</text>
+        <text x="${cx}" y="${cy + 13}" text-anchor="middle" fill="var(--muted)" font-size="10">USD MEP</text>
+      </svg>
+      <div class="donut-legend">${legend}</div>
+    </div>`;
+  }
+
+  function renderEmeraldAreaSvg(points, { gradId = "emArea" } = {}) {
+    if (!points || points.length < 2) {
+      return `<div class="muted" style="padding:26px 12px; text-align:center; font-size:12.5px;">Cargá tu cartera (o armá un plan en <strong>Mi Plan</strong>) para ver la curva de evolución.</div>`;
+    }
+    const W = 560, H = 210, padL = 56, padR = 20, padT = 26, padB = 30;
+    const pW = W - padL - padR, pH = H - padT - padB;
+    const vals = points.map((p) => Number(p.value || 0));
+    const minRaw = Math.min(...vals);
+    const maxRaw = Math.max(...vals);
+    const span = Math.max(maxRaw - minRaw, maxRaw * 0.08, 10);
+    const minV = Math.max(0, minRaw - span * 0.12);
+    const maxV = maxRaw + span * 0.12;
+    const n = points.length;
+    const xAt = (i) => padL + (i / (n - 1)) * pW;
+    const yAt = (v) => padT + pH - ((v - minV) / Math.max(maxV - minV, 1)) * pH;
+
+    const coords = points.map((p, i) => ({ x: xAt(i), y: yAt(p.value), p }));
+    let lineD = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+    for (let i = 1; i < coords.length; i++) {
+      const prev = coords[i - 1], cur = coords[i];
+      const cx1 = (prev.x + (cur.x - prev.x) * 0.45).toFixed(1);
+      const cx2 = (cur.x - (cur.x - prev.x) * 0.45).toFixed(1);
+      lineD += ` C ${cx1} ${prev.y.toFixed(1)}, ${cx2} ${cur.y.toFixed(1)}, ${cur.x.toFixed(1)} ${cur.y.toFixed(1)}`;
+    }
+    const areaD = `${lineD} L ${coords[n - 1].x.toFixed(1)} ${(padT + pH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padT + pH).toFixed(1)} Z`;
+
+    const lastPt = coords[n - 1];
+    const fmtCompact = (v) => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : (v >= 1000 ? `$${Math.round(v / 1000)}k` : `$${Math.round(v)}`);
+    const labelIdx = n > 5 ? [0, Math.floor((n - 1) / 3), Math.floor((2 * (n - 1)) / 3), n - 1] : points.map((_, i) => i);
+    const xLbls = labelIdx.map((idx, pos) => {
+      const anc = pos === 0 ? "start" : (pos === labelIdx.length - 1 ? "end" : "middle");
+      return `<text x="${coords[idx].x.toFixed(1)}" y="${H - 9}" text-anchor="${anc}" fill="var(--muted)" font-size="10.5">${esc(points[idx].label)}</text>`;
+    }).join("");
+
+    const hits = coords.map(({ x, y, p }) => `
+      <g data-tip="${esc(p.label)}: ${fmtUsd(p.value)}" style="cursor:pointer;">
+        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12" fill="transparent" />
+      </g>
+    `).join("");
+
+    const pillW = 104;
+    const pillX = Math.max(padL, Math.min(W - padR - pillW, lastPt.x - pillW + 4));
+    const pillY = Math.max(4, lastPt.y - 26);
+
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;">
+      <defs>
+        <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.34" />
+          <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.01" />
+        </linearGradient>
+      </defs>
+      <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="3 4" />
+      <line x1="${padL}" y1="${padT + pH / 2}" x2="${W - padR}" y2="${padT + pH / 2}" stroke="var(--border)" stroke-dasharray="3 4" />
+      <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="var(--border)" />
+      <path d="${areaD}" fill="url(#${gradId})" />
+      <path d="${lineD}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" />
+      <circle cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="5" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.5" />
+      <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="20" rx="6" fill="var(--surface-elev)" stroke="var(--border-strong)" />
+      <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 13.5).toFixed(1)}" text-anchor="middle" fill="var(--text)" font-size="10.5" font-weight="700">${esc(fmtUsd(lastPt.value))}</text>
+      <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="var(--muted)" font-size="10">${fmtCompact(maxV)}</text>
+      <text x="${padL - 6}" y="${padT + pH / 2 + 4}" text-anchor="end" fill="var(--muted)" font-size="10">${fmtCompact((maxV + minV) / 2)}</text>
+      <text x="${padL - 6}" y="${padT + pH}" text-anchor="end" fill="var(--muted)" font-size="10">${fmtCompact(minV)}</text>
+      ${xLbls}
+      ${hits}
+    </svg>`;
+  }
+
+  function renderMiniSparkSvg(isPositive = true) {
+    const stroke = isPositive ? "var(--success)" : "var(--danger)";
+    const d = isPositive
+      ? "M2 20 C 18 18, 28 14, 42 15 C 58 16, 70 9, 86 10 C 102 11, 114 4, 138 2"
+      : "M2 4 C 24 6, 40 12, 62 11 C 84 10, 100 17, 138 20";
+    return `<svg viewBox="0 0 140 24" style="width:100%; height:24px; display:block;">
+      <path d="${d}" fill="none" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" />
+    </svg>`;
+  }
+
   /* ---------- Macro & Discover ---------- */
   function getMep() { return state.snapshot?.fx?.live_data912?.mep_mark || 1650; }
   function getCcl() { return state.snapshot?.fx?.live_data912?.ccl_mark || 1750; }
@@ -364,8 +488,10 @@
     const spy = (snap.instruments || []).find((x) => x.id === "SPY");
 
     $("m-mep").textContent = fx.mep_mark ? fmtArs(fx.mep_mark) : "—";
+    if ($("top-mep")) $("top-mep").textContent = fx.mep_mark ? fmtArs(fx.mep_mark) : "—";
     $("m-mep-sub").textContent = spreads.brecha_mep_vs_oficial_pct != null ? `(${spreads.brecha_mep_vs_oficial_pct}% brecha)` : "";
     $("m-ccl").textContent = fx.ccl_mark ? fmtArs(fx.ccl_mark) : "—";
+    if ($("top-ccl")) $("top-ccl").textContent = fx.ccl_mark ? fmtArs(fx.ccl_mark) : "—";
     $("m-ccl-sub").textContent = spreads.canje_ccl_vs_mep_pct != null ? `(+${spreads.canje_ccl_vs_mep_pct}%)` : "";
     $("m-ipc").textContent = lastIpc ? `${lastIpc.valor}%` : "—";
     $("m-riesgo").textContent = `· EMBI ${riesgo?.valor ?? "—"}`;
@@ -410,6 +536,8 @@
     }
 
     updateClocksAndTimers();
+    evaluateAlerts();
+    renderDashboard();
   }
 
   async function loadMarketPulse() {
@@ -920,8 +1048,21 @@
     localStorage.setItem(LS_PORTFOLIO, JSON.stringify(state.portfolio));
   }
 
+  function loadDemoPortfolio() {
+    state.portfolio = [
+      { ticker: "SPY", asset_type: "auto", quantity: 10 },
+      { ticker: "AL30D", asset_type: "auto", quantity: 500 },
+      { ticker: "YM42D", asset_type: "auto", quantity: 400 },
+      { ticker: "USD", asset_type: "auto", quantity: 500 }
+    ];
+    savePortfolioLocal();
+    refreshPortfolio();
+  }
+
   async function refreshPortfolio() {
     if (!state.portfolio.length) {
+      state.lastPortfolioEval = null;
+      state.lastPortfolioCf = null;
       $("p-usd-mep").textContent = "USD 0,00";
       $("p-usd-ccl").textContent = "CCL: USD 0,00";
       $("p-ars").textContent = "$0";
@@ -929,11 +1070,14 @@
       $("p-exit-fee").textContent = "USD 0,00";
       $("p-cf-total").textContent = "USD 0,00";
       $("p-cf-tir").textContent = "TIR ponderada: —";
+      if ($("p-donut-chart")) $("p-donut-chart").innerHTML = "";
       $("p-alloc-bar").innerHTML = "";
       $("p-class-legend").innerHTML = "";
-      $("p-tbody").innerHTML = `<tr><td colspan="8" class="muted" style="text-align:center;">Tu cartera está vacía. Agregá un activo arriba, importá tu JSON o cargá un ejemplo.</td></tr>`;
+      $("p-tbody").innerHTML = `<tr><td colspan="8" class="muted" style="text-align:center;">Tu cartera está vacía. Agregá un activo arriba, tocá + Operación o cargá un ejemplo.</td></tr>`;
       $("p-cf-chart").innerHTML = `<div class="muted" style="padding:16px; text-align:center;">Agregá bonos u ONs para ver tu calendario combinado.</div>`;
       $("p-news-list").innerHTML = `<div class="muted" style="font-size:12px;">Agregá activos para ver sus noticias y eventos.</div>`;
+      evaluateAlerts();
+      renderDashboard();
       return;
     }
 
@@ -950,6 +1094,8 @@
           body: JSON.stringify({ holdings: state.portfolio, months: 24 })
         })
       ]);
+      state.lastPortfolioEval = ev;
+      state.lastPortfolioCf = cf;
 
       $("p-usd-mep").textContent = fmtUsd(ev.total_value_usd_mep);
       $("p-usd-ccl").textContent = `CCL: ${fmtUsd(ev.total_value_usd_ccl)}`;
@@ -961,6 +1107,9 @@
       $("p-warnings").textContent = (ev.warnings || []).length ? "Aviso: " + ev.warnings.join(" | ") : "";
 
       const classes = Object.entries(ev.weights_by_asset_class_pct || {});
+      if ($("p-donut-chart")) {
+        $("p-donut-chart").innerHTML = renderDonutSvg(ev.weights_by_asset_class_pct || {}, ev.total_value_usd_mep || 0);
+      }
       $("p-alloc-bar").innerHTML = classes.map(([k, pct], idx) =>
         `<div style="width:${pct}%; background:${COLORS[idx % COLORS.length]}" data-tip="${esc(k)}: ${pct}%"></div>`
       ).join("");
@@ -968,9 +1117,13 @@
         `<span style="display:inline-flex; align-items:center; gap:5px;"><span style="width:8px; height:8px; border-radius:50%; background:${COLORS[idx % COLORS.length]};"></span>${esc(k)} <strong>${pct}%</strong></span>`
       ).join("");
 
-      $("p-tbody").innerHTML = (ev.holdings || []).map((h) => `
+      $("p-tbody").innerHTML = (ev.holdings || []).map((h) => {
+        const pnlBadge = h.pnl_pct != null
+          ? ` <span class="badge ${h.pnl_usd >= 0 ? "badge-ok" : "badge-danger"}">${h.pnl_pct >= 0 ? "+" : ""}${Number(h.pnl_pct).toFixed(1)}%</span>`
+          : "";
+        return `
         <tr>
-          <td><strong data-tip="${esc(h.tooltip_es)}">${esc(h.ticker)}</strong></td>
+          <td><strong data-tip="${esc(h.tooltip_es)}">${esc(h.ticker)}</strong>${pnlBadge}</td>
           <td><span class="badge badge-info">${esc(h.asset_type)}</span></td>
           <td class="right">${Number(h.quantity).toLocaleString("es-AR", { maximumFractionDigits: 4 })}</td>
           <td class="right">${h.unit_price_usd != null ? fmtUsd(h.unit_price_usd) : (h.unit_price_ars != null ? fmtArs(h.unit_price_ars) : "—")}</td>
@@ -979,7 +1132,8 @@
           <td class="right">${h.weight_pct}%</td>
           <td class="right"><button type="button" class="btn btn-sm btn-del-hold" data-del="${esc(h.ticker)}">Quitar</button></td>
         </tr>
-      `).join("");
+      `;
+      }).join("");
 
       document.querySelectorAll(".btn-del-hold").forEach((b) => {
         b.addEventListener("click", () => {
@@ -994,8 +1148,11 @@
         (cf.monthly_summary || []).map((m) => ({ ...m, label: fmtShortDate(m.month) })),
         { valueKey: "total_usd", isArs: false, color: "var(--c1)" }
       );
+      evaluateAlerts();
+      renderDashboard();
     } catch (err) {
       $("p-warnings").textContent = `Error al valuar cartera: ${err.message}`;
+      renderDashboard();
     }
   }
 
@@ -1562,7 +1719,16 @@
     }
     const u = state.auth.user;
     const name = u.display_name || u.username || "Cuenta";
+    const words = name.trim().split(/\s+/).filter(Boolean);
+    const initials = words.length >= 2
+      ? (words[0][0] + words[1][0]).toUpperCase()
+      : name.slice(0, 2).toUpperCase();
+    if ($("btn-user-initials")) $("btn-user-initials").textContent = initials || "US";
     if (lbl) lbl.textContent = name;
+    if ($("side-user-sub")) {
+      const roleShort = u.role === "admin" ? "Admin" : (u.role === "user" ? "Registrado" : "Invitado");
+      $("side-user-sub").textContent = `${name} · ${roleShort}`;
+    }
     btn.title = `${name} (${u.role === "admin" ? "Admin" : (u.role === "user" ? "Registrado" : "Invitado")})`;
     btn.classList.remove("hidden");
   }
@@ -1683,6 +1849,420 @@
     });
   }
 
+  /* ---------- Navegación unificada, Resumen, + Operación & Alertas ---------- */
+  function switchTab(tabName) {
+    const valid = ["resumen", "simulador", "cartera", "comparador", "miplan", "alertas"];
+    const target = valid.includes(tabName) ? tabName : "resumen";
+    state.activeTab = target;
+    document.querySelectorAll(".side-link[data-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === target);
+    });
+    document.querySelectorAll(".bottom-nav-btn[data-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === target);
+    });
+    valid.forEach((t) => $(`tab-${t}`)?.classList.toggle("hidden", t !== target));
+    $("more-sheet")?.classList.add("hidden");
+    if (target === "resumen") renderDashboard();
+    if (target === "comparador") renderComparison();
+    if (target === "cartera") refreshPortfolio();
+    if (target === "alertas") renderAlertsTab();
+  }
+
+  function loadAlertsLocal() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LS_ALERTS) || "[]");
+      if (Array.isArray(raw)) state.alerts = raw;
+    } catch {
+      state.alerts = [];
+    }
+  }
+
+  function saveAlertsLocal() {
+    localStorage.setItem(LS_ALERTS, JSON.stringify(state.alerts));
+  }
+
+  function getAlertCurrentValue(asset) {
+    const a = String(asset || "").toUpperCase();
+    const snap = state.snapshot;
+    if (!snap) return null;
+    if (a === "MEP") return Number(snap.fx?.live_data912?.mep_mark || 0) || null;
+    if (a === "CCL") return Number(snap.fx?.live_data912?.ccl_mark || 0) || null;
+    if (a === "CRIPTO") return Number(snap.extras?.dolar_cripto?.ask || 0) || null;
+    if (a === "BLUE") return Number(snap.extras?.dolar_blue?.venta || 0) || null;
+    const inst = (snap.instruments || []).find((x) => String(x.id).toUpperCase() === a);
+    if (inst && inst.price_live) return Number(inst.price_live);
+    const hold = (state.lastPortfolioEval?.holdings || []).find((h) => String(h.ticker).toUpperCase() === a);
+    if (hold && hold.unit_price_usd) return Number(hold.unit_price_usd);
+    return null;
+  }
+
+  function evaluateAlerts() {
+    let triggeredCount = 0;
+    const evaluated = (state.alerts || []).map((al) => {
+      const cur = getAlertCurrentValue(al.asset);
+      const tgt = Number(al.target || 0);
+      const isHit = cur != null && tgt > 0 && (al.cond === "gte" ? cur >= tgt : cur <= tgt);
+      if (isHit) triggeredCount += 1;
+      return { ...al, current: cur, triggered: isHit };
+    });
+
+    const bell = $("bell-badge");
+    const sideBadge = $("side-alert-badge");
+    if (bell) {
+      bell.textContent = String(triggeredCount);
+      bell.classList.toggle("hidden", triggeredCount <= 0);
+    }
+    if (sideBadge) {
+      sideBadge.textContent = String(triggeredCount);
+      sideBadge.classList.toggle("hidden", triggeredCount <= 0);
+    }
+    return evaluated;
+  }
+
+  function renderAlertsTab() {
+    const listEl = $("alerts-list");
+    const calEl = $("alerts-calendar");
+    if (!listEl) return;
+    const items = evaluateAlerts();
+    listEl.innerHTML = items.length ? items.map((al) => {
+      const isFx = ["MEP", "CCL", "CRIPTO", "BLUE"].includes(al.asset);
+      const curTxt = al.current != null ? (isFx ? fmtArs(al.current) : fmtUsd(al.current)) : "Sin cotización aún";
+      const tgtTxt = isFx ? fmtArs(al.target) : fmtUsd(al.target);
+      const condTxt = al.cond === "gte" ? "Sube a ≥" : "Baja a ≤";
+      return `
+        <div class="alert-row ${al.triggered ? "triggered" : ""}">
+          <div>
+            <div style="display:flex; align-items:center; gap:7px;">
+              <strong>${esc(al.asset)}</strong>
+              <span class="badge ${al.triggered ? "badge-ok" : "badge-info"}">${al.triggered ? "¡Objetivo alcanzado!" : "Vigilando"}</span>
+            </div>
+            <div class="muted" style="font-size:12px; margin-top:2px;">
+              Aviso si ${condTxt} <strong class="tabular">${tgtTxt}</strong> · Actual: <strong class="tabular">${curTxt}</strong>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm btn-del-alert" data-alert-id="${esc(al.id)}">Eliminar</button>
+        </div>
+      `;
+    }).join("") : `<div class="muted" style="font-size:12.5px;">No creaste alertas todavía. Usá el formulario de arriba para vigilar MEP, CCL o bonos/acciones.</div>`;
+
+    listEl.querySelectorAll(".btn-del-alert").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.alerts = state.alerts.filter((x) => String(x.id) !== String(b.dataset.alertId));
+        saveAlertsLocal();
+        renderAlertsTab();
+        renderDashboard();
+      });
+    });
+
+    if (calEl) {
+      const feed = [];
+      const evs = state.lastPortfolioCf?.events || [];
+      evs.slice(0, 6).forEach((ev) => {
+        feed.push(`
+          <div class="feed-item">
+            <div><strong>${esc(ev.ticker)}</strong> <span class="muted">· ${esc(fmtShortDate(ev.date))} (${esc(ev.type || "Pago")})</span></div>
+            <strong class="success tabular">${fmtUsd(ev.amount_usd)}</strong>
+          </div>
+        `);
+      });
+      const hols = (state.snapshot?.extras?.feriados_ar || []).slice(0, 4);
+      hols.forEach((h) => {
+        feed.push(`
+          <div class="feed-item">
+            <div><strong>Feriado BYMA</strong> <span class="muted">· ${esc(h.nombre)}</span></div>
+            <span class="badge badge-info tabular">${esc(h.fecha)}</span>
+          </div>
+        `);
+      });
+      calEl.innerHTML = feed.join("") || `<div class="muted" style="font-size:12px;">Sin vencimientos ni feriados próximos cargados.</div>`;
+    }
+  }
+
+  function renderDashboard() {
+    if (!$("tab-resumen")) return;
+    const ev = state.lastPortfolioEval;
+    const cf = state.lastPortfolioCf;
+    const snap = state.snapshot;
+    const mep = getMep();
+    const totalUsd = Number(ev?.total_value_usd_mep || 0);
+    const totalArs = Number(ev?.total_value_ars || 0);
+    const holdings = ev?.holdings || [];
+
+    $("d-total-usd").textContent = fmtUsd(totalUsd);
+    $("d-total-ars").textContent = `≈ ${fmtArs(totalArs)} ARS`;
+
+    // P&L across holdings with cost basis
+    let costSum = 0;
+    let valWithCost = 0;
+    holdings.forEach((h) => {
+      if (h.cost_basis_usd != null && h.cost_basis_usd > 0) {
+        costSum += Number(h.cost_basis_usd);
+        valWithCost += Number(h.value_usd_mep || 0);
+      }
+    });
+    const hasPnl = costSum > 0;
+    const pnlUsd = hasPnl ? (valWithCost - costSum) : 0;
+    const pnlPct = hasPnl ? ((pnlUsd / costSum) * 100) : 0;
+
+    const pnlPill = $("d-total-pnl");
+    if (hasPnl) {
+      pnlPill.textContent = `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(1)}% (${pnlUsd >= 0 ? "+" : ""}${fmtUsd(pnlUsd)})`;
+      pnlPill.className = `badge ${pnlUsd >= 0 ? "badge-ok" : "badge-danger"}`;
+      pnlPill.classList.remove("hidden");
+      $("d-pnl-val").textContent = `${pnlUsd >= 0 ? "+" : ""}${fmtUsd(pnlUsd)}`;
+      $("d-pnl-val").className = `kpi-value tabular ${pnlUsd >= 0 ? "success" : "danger"}`;
+      $("d-pnl-sub").textContent = `Rendimiento ${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}% s/ costo cargado`;
+      $("d-pnl-spark").innerHTML = renderMiniSparkSvg(pnlUsd >= 0);
+    } else {
+      pnlPill.classList.add("hidden");
+      const cf24 = Number(cf?.total_to_collect_usd || 0);
+      $("d-pnl-val").textContent = cf24 > 0 ? `+${fmtUsd(cf24)}` : "—";
+      $("d-pnl-val").className = "kpi-value tabular success";
+      $("d-pnl-sub").textContent = cf24 > 0 ? "Cobros RF próximos 24m" : "Cargá precio en + Operación";
+      $("d-pnl-spark").innerHTML = renderMiniSparkSvg(true);
+    }
+
+    // Liquidez disponible (cash + fci)
+    let liqUsd = 0;
+    holdings.forEach((h) => {
+      if (["cash_usd", "cash_ars", "fci"].includes(h.asset_type)) {
+        liqUsd += Number(h.value_usd_mep || 0);
+      }
+    });
+    const liqPct = totalUsd > 0 ? (liqUsd / totalUsd) * 100 : 0;
+    $("d-liq-usd").textContent = fmtUsd(liqUsd);
+    $("d-liq-sub").textContent = `${liqPct.toFixed(1)}% de tu cartera`;
+
+    // Próximo cobro RF
+    const nextEv = (cf?.events || [])[0];
+    if (nextEv) {
+      $("d-next-cf").textContent = `${nextEv.ticker} · ${fmtUsd(nextEv.amount_usd)}`;
+      $("d-next-cf-sub").textContent = `${fmtShortDate(nextEv.date)} (${nextEv.type || "Cupón"})`;
+    } else {
+      $("d-next-cf").textContent = totalUsd > 0 ? "Sin RF" : "—";
+      $("d-next-cf-sub").textContent = totalUsd > 0 ? "Sin bonos/ONs en cartera" : "Cargá una posición para ver";
+    }
+
+    // Hero Left: Evolution Area Chart
+    const hr = state.dashHorizon || "1y";
+    if (hr === "plan" && state.goalPlan?.result?.yearly_series?.length >= 2) {
+      const pts = state.goalPlan.result.yearly_series.map((p) => ({
+        label: `Año ${p.year}`,
+        value: Number(p.base_usd || 0)
+      }));
+      $("d-evo-sub").textContent = `Proyección de Mi Plan a ${state.goalPlan.result.target_years} años`;
+      $("d-evo-chart").innerHTML = renderEmeraldAreaSvg(pts, { gradId: "dashPlanGrad" });
+    } else if (totalUsd > 0) {
+      const monthsN = hr === "6m" ? 6 : (hr === "2y" ? 24 : 12);
+      const summary = cf?.monthly_summary || [];
+      let running = totalUsd;
+      const nowD = new Date();
+      const pts = [{ label: "Hoy", value: running }];
+      for (let i = 0; i < monthsN; i++) {
+        const mItem = summary[i];
+        if (mItem) {
+          running += Number(mItem.total_usd || 0);
+          pts.push({ label: fmtShortDate(mItem.month), value: running });
+        } else {
+          const dt = new Date(nowD.getFullYear(), nowD.getMonth() + i + 1, 1);
+          const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-01`;
+          pts.push({ label: fmtShortDate(iso), value: running });
+        }
+      }
+      $("d-evo-sub").textContent = `Patrimonio + cobros acumulados de renta fija (${monthsN} meses)`;
+      $("d-evo-chart").innerHTML = renderEmeraldAreaSvg(pts, { gradId: "dashEvoGrad" });
+    } else if (state.goalPlan?.result?.yearly_series?.length >= 2) {
+      const pts = state.goalPlan.result.yearly_series.map((p) => ({
+        label: `Año ${p.year}`,
+        value: Number(p.base_usd || 0)
+      }));
+      $("d-evo-sub").textContent = "Basado en tu simulación de Mi Plan";
+      $("d-evo-chart").innerHTML = renderEmeraldAreaSvg(pts, { gradId: "dashFallbackGrad" });
+    } else {
+      $("d-evo-chart").innerHTML = `<div class="muted" style="padding:26px 12px; text-align:center; font-size:12.5px;">Todavía no hay tenencias cargadas. Tocá <strong>Cargar ejemplo</strong> o <strong>+ Operación</strong> para ver tu curva en tiempo real.</div>`;
+    }
+
+    // Hero Right: Donut Chart
+    $("d-donut-sub").textContent = holdings.length ? `${holdings.length} posiciones` : "Sin posiciones";
+    $("d-donut-chart").innerHTML = renderDonutSvg(ev?.weights_by_asset_class_pct || {}, totalUsd);
+
+    // Bottom Left: Holdings Table
+    $("d-assets-count").textContent = String(holdings.length);
+    const tbody = $("d-assets-tbody");
+    if (holdings.length) {
+      tbody.innerHTML = holdings.map((h, idx) => {
+        const color = COLORS[idx % COLORS.length];
+        const px = h.unit_price_usd != null ? fmtUsd(h.unit_price_usd) : (h.unit_price_ars != null ? fmtArs(h.unit_price_ars) : "—");
+        const pnlCell = h.pnl_pct != null
+          ? `<span class="badge ${h.pnl_usd >= 0 ? "badge-ok" : "badge-danger"}">${h.pnl_pct >= 0 ? "+" : ""}${Number(h.pnl_pct).toFixed(1)}%</span>`
+          : `<span class="muted">${h.weight_pct}%</span>`;
+        const abbr = String(h.ticker || "?").slice(0, 3);
+        return `
+          <tr class="dash-row-click" data-dash-tk="${esc(h.ticker)}" data-tip="${esc(h.tooltip_es || h.ticker)}">
+            <td>
+              <div class="ticker-cell">
+                <span class="ticker-avatar" style="background:${color};">${esc(abbr)}</span>
+                <div>
+                  <strong>${esc(h.ticker)}</strong>
+                  <div class="muted" style="font-size:11px;">${esc(h.asset_type)}</div>
+                </div>
+              </div>
+            </td>
+            <td class="right">${Number(h.quantity).toLocaleString("es-AR", { maximumFractionDigits: 2 })}</td>
+            <td class="right">${px}</td>
+            <td class="right">${pnlCell}</td>
+            <td class="right"><strong>${fmtUsd(h.value_usd_mep)}</strong></td>
+          </tr>
+        `;
+      }).join("");
+      tbody.querySelectorAll("[data-dash-tk]").forEach((row) => {
+        row.addEventListener("click", () => {
+          const tk = row.dataset.dashTk;
+          if (!["USD", "ARS", "CASH_USD", "CASH_ARS"].includes(tk.toUpperCase())) {
+            switchTab("simulador");
+            selectInstrument(tk);
+          } else {
+            switchTab("cartera");
+          }
+        });
+      });
+    } else {
+      tbody.innerHTML = `<tr><td colspan="5" class="muted" style="text-align:center; padding:18px;">Tu cartera está vacía. Usá <strong>Cargar ejemplo</strong> o <strong>+ Operación</strong>.</td></tr>`;
+    }
+
+    // Bottom Right: Upcoming cashflows + triggered alerts + live FX refs
+    const feedItems = [];
+    const alerts = evaluateAlerts();
+    alerts.filter((a) => a.triggered).slice(0, 2).forEach((al) => {
+      feedItems.push(`
+        <div class="feed-item" style="border-color:var(--border-strong); background:var(--accent-soft);">
+          <div>
+            <strong>🔔 Alerta ${esc(al.asset)}</strong>
+            <div class="muted" style="font-size:11px;">Alcanzó objetivo ${esc(al.target)}</div>
+          </div>
+          <span class="badge badge-ok">Activa</span>
+        </div>
+      `);
+    });
+    (cf?.events || []).slice(0, 3).forEach((evItem) => {
+      feedItems.push(`
+        <div class="feed-item">
+          <div>
+            <strong>${esc(evItem.ticker)}</strong>
+            <div class="muted" style="font-size:11px;">${esc(fmtShortDate(evItem.date))} · ${esc(evItem.type || "Cupón")}</div>
+          </div>
+          <strong class="success tabular">${fmtUsd(evItem.amount_usd)}</strong>
+        </div>
+      `);
+    });
+    const fx = snap?.fx?.live_data912 || {};
+    const ex = snap?.extras || {};
+    feedItems.push(`
+      <div class="feed-item">
+        <div><strong>Dólar MEP / CCL</strong><div class="muted" style="font-size:11px;">Referencia en vivo</div></div>
+        <strong class="tabular">${fx.mep_mark ? fmtArs(fx.mep_mark) : "—"} / ${fx.ccl_mark ? fmtArs(fx.ccl_mark) : "—"}</strong>
+      </div>
+    `);
+    if (ex.dolar_cripto?.ask || ex.dolar_blue?.venta) {
+      feedItems.push(`
+        <div class="feed-item">
+          <div><strong>Cripto USDT / Blue</strong><div class="muted" style="font-size:11px;">Mercado paralelo 24/7</div></div>
+          <strong class="tabular">${ex.dolar_cripto?.ask ? fmtArs(ex.dolar_cripto.ask) : "—"} / ${ex.dolar_blue?.venta ? fmtArs(ex.dolar_blue.venta) : "—"}</strong>
+        </div>
+      `);
+    }
+    $("d-feed-list").innerHTML = feedItems.join("");
+  }
+
+  function wireOperationModal() {
+    const openOp = () => {
+      $("op-error")?.classList.add("hidden");
+      $("op-modal")?.classList.remove("hidden");
+      $("more-sheet")?.classList.add("hidden");
+    };
+    const closeOp = () => $("op-modal")?.classList.add("hidden");
+
+    ["btn-open-op", "btn-dash-op", "btn-port-new-op", "m-qa-op", "btn-more-op"].forEach((id) => {
+      $(id)?.addEventListener("click", openOp);
+    });
+    $("btn-close-op")?.addEventListener("click", closeOp);
+
+    document.querySelectorAll("[data-op-side]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.opSide = b.dataset.opSide;
+        document.querySelectorAll("[data-op-side]").forEach((x) => x.classList.toggle("active", x === b));
+      });
+    });
+
+    wireSearch($("op-ticker"), $("op-search-results"), (tk) => {
+      $("op-ticker").value = tk;
+    });
+
+    $("op-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      $("op-error")?.classList.add("hidden");
+      const tk = ($("op-ticker")?.value || "").trim().toUpperCase();
+      const qty = parseFloat($("op-qty")?.value);
+      const costRaw = parseFloat($("op-cost")?.value);
+      const costCurr = $("op-cost-curr")?.value || "USD";
+
+      if (!tk || Number.isNaN(qty) || qty <= 0) {
+        $("op-error").textContent = "Ingresá un ticker válido y cantidad mayor a 0.";
+        $("op-error").classList.remove("hidden");
+        return;
+      }
+
+      const idx = state.portfolio.findIndex((h) => String(h.ticker).toUpperCase() === tk);
+      if (state.opSide === "buy") {
+        const hasCost = !Number.isNaN(costRaw) && costRaw > 0;
+        if (idx >= 0) {
+          const prev = state.portfolio[idx];
+          const oldQty = Number(prev.quantity || 0);
+          const newQty = oldQty + qty;
+          let newCost = prev.avg_cost;
+          let newCurr = prev.cost_currency || costCurr;
+          if (hasCost) {
+            if (prev.avg_cost && (prev.cost_currency || "USD") === costCurr) {
+              newCost = (oldQty * Number(prev.avg_cost) + qty * costRaw) / newQty;
+            } else {
+              newCost = costRaw;
+              newCurr = costCurr;
+            }
+          }
+          state.portfolio[idx] = {
+            ticker: prev.ticker,
+            asset_type: prev.asset_type || "auto",
+            quantity: newQty,
+            ...(newCost ? { avg_cost: Number(newCost.toFixed(4)), cost_currency: newCurr } : {})
+          };
+        } else {
+          state.portfolio.push({
+            ticker: tk,
+            asset_type: "auto",
+            quantity: qty,
+            ...(hasCost ? { avg_cost: costRaw, cost_currency: costCurr } : {})
+          });
+        }
+      } else {
+        if (idx < 0) {
+          $("op-error").textContent = `No tenés ${tk} en Mi Cartera para vender.`;
+          $("op-error").classList.remove("hidden");
+          return;
+        }
+        const rem = Number(state.portfolio[idx].quantity || 0) - qty;
+        if (rem <= 0.00001) state.portfolio.splice(idx, 1);
+        else state.portfolio[idx].quantity = rem;
+      }
+
+      savePortfolioLocal();
+      $("op-ticker").value = "";
+      $("op-qty").value = "";
+      $("op-cost").value = "";
+      closeOp();
+      refreshPortfolio();
+    });
+  }
+
   /* ---------- Init & Events ---------- */
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
@@ -1691,15 +2271,16 @@
     const iconSvg = theme === "dark"
       ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`
       : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
-    const iconEl = btn.querySelector(".btn-icon");
-    const labelEl = btn.querySelector(".btn-label");
+    const iconEl = btn?.querySelector(".btn-icon");
+    const labelEl = btn?.querySelector(".btn-label");
     if (iconEl && labelEl) {
       iconEl.innerHTML = iconSvg;
       labelEl.textContent = label;
-    } else {
+    } else if (btn) {
       btn.textContent = label;
     }
-    btn.title = label;
+    if (btn) btn.title = label;
+    if ($("side-theme-label")) $("side-theme-label").textContent = label;
     localStorage.setItem(LS_THEME, theme);
   }
 
@@ -1740,7 +2321,7 @@
   }
 
   async function init() {
-    applyTheme(localStorage.getItem(LS_THEME) || "light");
+    applyTheme(localStorage.getItem(LS_THEME) || "dark");
     updateClocksAndTimers();
     setInterval(updateClocksAndTimers, 1000);
 
@@ -1755,32 +2336,94 @@
 
     loadPortfolioLocal();
     loadGoalPlanLocal();
+    loadAlertsLocal();
     syncGoalWizardUi();
     loadAuthLocal();
     wireAuthForms();
+    wireOperationModal();
     updateUserBadge();
 
-    // Navbar tabs
-    document.querySelectorAll(".nav-link").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.activeTab = btn.dataset.tab;
-        document.querySelectorAll(".nav-link").forEach((b) => b.classList.toggle("active", b === btn));
-        ["simulador", "cartera", "comparador", "miplan"].forEach((t) => {
-          $(`tab-${t}`).classList.toggle("hidden", t !== state.activeTab);
-        });
-        if (state.activeTab === "comparador") renderComparison();
-        if (state.activeTab === "cartera") refreshPortfolio();
+    // Sidebar + Mobile Bottom Nav + Quick Links
+    document.querySelectorAll(".side-link[data-tab], .bottom-nav-btn[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+    document.querySelectorAll("[data-more-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.moreTab));
+    });
+    $("btn-mobile-more")?.addEventListener("click", () => $("more-sheet")?.classList.remove("hidden"));
+    $("btn-close-more")?.addEventListener("click", () => $("more-sheet")?.classList.add("hidden"));
+    $("more-sheet")?.addEventListener("click", (e) => {
+      if (e.target === $("more-sheet")) $("more-sheet").classList.add("hidden");
+    });
+
+    $("btn-alerts-bell")?.addEventListener("click", () => switchTab("alertas"));
+    $("btn-dash-alerts")?.addEventListener("click", () => switchTab("alertas"));
+    $("btn-dash-invest")?.addEventListener("click", () => switchTab("simulador"));
+    $("m-qa-sim")?.addEventListener("click", () => switchTab("simulador"));
+    $("m-qa-plan")?.addEventListener("click", () => switchTab("miplan"));
+    $("btn-dash-demo")?.addEventListener("click", loadDemoPortfolio);
+
+    document.querySelectorAll("#d-evo-range button").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.dashHorizon = b.dataset.hr;
+        document.querySelectorAll("#d-evo-range button").forEach((x) => x.classList.toggle("active", x === b));
+        renderDashboard();
       });
     });
 
-    $("btn-refresh").addEventListener("click", loadSnapshotAndBoot);
-    $("btn-theme").addEventListener("click", () => {
-      const cur = document.documentElement.getAttribute("data-theme") || "light";
-      applyTheme(cur === "dark" ? "light" : "dark");
+    wireSearch($("global-search"), $("global-search-results"), (tk) => {
+      $("global-search").value = tk;
+      switchTab("simulador");
+      selectInstrument(tk);
     });
-    $("btn-settings").addEventListener("click", () => {
+    $("global-search")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && $("global-search").value.trim()) {
+        $("global-search-results")?.classList.add("hidden");
+        const tk = $("global-search").value.trim();
+        switchTab("simulador");
+        selectInstrument(tk);
+      }
+    });
+
+    $("alert-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const asset = $("alert-asset").value;
+      const cond = $("alert-cond").value;
+      const target = parseFloat($("alert-target").value);
+      if (!asset || Number.isNaN(target) || target <= 0) return;
+      state.alerts.unshift({
+        id: String(Date.now()),
+        asset,
+        cond,
+        target,
+        created_at: new Date().toISOString()
+      });
+      saveAlertsLocal();
+      $("alert-target").value = "";
+      renderAlertsTab();
+      renderDashboard();
+    });
+
+    const toggleTheme = () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "dark";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    };
+    const openSettings = () => {
       $("inp-api-url").value = state.apiBase;
       $("settings-modal").classList.remove("hidden");
+      $("more-sheet")?.classList.add("hidden");
+    };
+
+    $("btn-refresh").addEventListener("click", loadSnapshotAndBoot);
+    $("btn-theme")?.addEventListener("click", toggleTheme);
+    $("btn-theme-side")?.addEventListener("click", toggleTheme);
+    $("btn-more-theme")?.addEventListener("click", toggleTheme);
+    $("btn-settings")?.addEventListener("click", openSettings);
+    $("btn-settings-side")?.addEventListener("click", openSettings);
+    $("btn-more-settings")?.addEventListener("click", openSettings);
+    $("btn-more-account")?.addEventListener("click", () => {
+      $("more-sheet")?.classList.add("hidden");
+      $("btn-user")?.click();
     });
     $("btn-close-settings").addEventListener("click", () => $("settings-modal").classList.add("hidden"));
     $("btn-reset-api").addEventListener("click", () => {
@@ -1931,16 +2574,7 @@
     });
     $("port-broker").addEventListener("change", refreshPortfolio);
     $("btn-refresh-port-news").addEventListener("click", refreshPortfolioNews);
-    $("btn-load-demo").addEventListener("click", () => {
-      state.portfolio = [
-        { ticker: "SPY", asset_type: "auto", quantity: 10 },
-        { ticker: "AL30D", asset_type: "auto", quantity: 500 },
-        { ticker: "DNCBD", asset_type: "auto", quantity: 400 },
-        { ticker: "USD", asset_type: "auto", quantity: 150 }
-      ];
-      savePortfolioLocal();
-      refreshPortfolio();
-    });
+    $("btn-load-demo").addEventListener("click", loadDemoPortfolio);
     $("btn-clear-port").addEventListener("click", () => {
       state.portfolio = [];
       savePortfolioLocal();
@@ -1962,7 +2596,8 @@
         state.portfolio = items.map((x) => ({
           ticker: x.ticker,
           asset_type: x.asset_type || "auto",
-          quantity: Number(x.quantity || 0)
+          quantity: Number(x.quantity || 0),
+          ...(x.avg_cost ? { avg_cost: Number(x.avg_cost), cost_currency: x.cost_currency || "USD" } : {})
         })).filter((x) => x.ticker && x.quantity > 0);
         savePortfolioLocal();
         await refreshPortfolio();
@@ -2067,7 +2702,7 @@
       if (!holdings.length) return;
       state.portfolio = holdings;
       savePortfolioLocal();
-      document.querySelector('.nav-link[data-tab="cartera"]').click();
+      switchTab("cartera");
     });
 
     if (state.auth?.token) {
