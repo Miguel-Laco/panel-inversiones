@@ -4,6 +4,7 @@
   const LS_API_URL = "inv_mcp_api_url_v1";
   const LS_THEME = "inv_mcp_theme_v1";
   const LS_GOAL_PLAN = "inv_mcp_goal_plan_v1";
+  const LS_AUTH = "inv_mcp_auth_v1";
   const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
 
   const BROKERS = {
@@ -17,6 +18,7 @@
   const state = {
     apiBase: "",
     defaultApiBase: "",
+    auth: null,
     snapshot: null,
     discover: null,
     activeTab: "simulador",
@@ -209,13 +211,17 @@
   /* ---------- API helper ---------- */
   async function apiFetch(path, opts = {}) {
     const url = `${state.apiBase}${path}`;
+    const hdrs = {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      ...(opts.headers || {})
+    };
+    if (state.auth?.token && !hdrs["X-Inv-Session"]) {
+      hdrs["X-Inv-Session"] = state.auth.token;
+    }
     const res = await fetch(url, {
       ...opts,
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        ...(opts.headers || {})
-      }
+      headers: hdrs
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -1589,6 +1595,159 @@
     }
   }
 
+  /* ---------- Sesión / Acceso ---------- */
+  function loadAuthLocal() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(LS_AUTH) || "null");
+      if (parsed && parsed.token && parsed.user) {
+        state.auth = parsed;
+        return;
+      }
+    } catch { /* ignore */ }
+    state.auth = null;
+  }
+
+  function saveAuthLocal(payload) {
+    state.auth = { token: payload.token, user: payload.user };
+    localStorage.setItem(LS_AUTH, JSON.stringify(state.auth));
+  }
+
+  function clearAuthLocal() {
+    state.auth = null;
+    localStorage.removeItem(LS_AUTH);
+  }
+
+  function updateUserBadge() {
+    const btn = $("btn-user");
+    const lbl = $("btn-user-label");
+    if (!btn) return;
+    if (!state.auth?.user) {
+      btn.classList.add("hidden");
+      return;
+    }
+    const u = state.auth.user;
+    const name = u.display_name || u.username || "Cuenta";
+    if (lbl) lbl.textContent = name;
+    btn.title = `${name} (${u.role === "admin" ? "Admin" : (u.role === "user" ? "Registrado" : "Invitado")})`;
+    btn.classList.remove("hidden");
+  }
+
+  function setAuthTab(tab) {
+    document.querySelectorAll("[data-auth-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.authTab === tab);
+    });
+    ["guest", "login", "register"].forEach((t) => {
+      $(`auth-form-${t}`)?.classList.toggle("hidden", t !== tab);
+    });
+    $("auth-error")?.classList.add("hidden");
+  }
+
+  function openAuthGate(tab = "guest") {
+    setAuthTab(tab);
+    $("auth-gate-modal")?.classList.remove("hidden");
+  }
+
+  function closeAuthGate() {
+    $("auth-gate-modal")?.classList.add("hidden");
+    $("auth-error")?.classList.add("hidden");
+  }
+
+  function wireAuthForms() {
+    document.querySelectorAll("[data-auth-tab]").forEach((b) => {
+      b.addEventListener("click", () => setAuthTab(b.dataset.authTab));
+    });
+
+    const handleSuccess = (res) => {
+      saveAuthLocal(res);
+      updateUserBadge();
+      closeAuthGate();
+      loadSnapshotAndBoot();
+    };
+
+    const showErr = (msg) => {
+      const el = $("auth-error");
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    };
+
+    $("auth-form-guest")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("auth-error")?.classList.add("hidden");
+      const name = ($("auth-guest-name")?.value || "").trim();
+      try {
+        const res = await apiFetch("/api/auth/guest", {
+          method: "POST",
+          body: JSON.stringify({ name })
+        });
+        handleSuccess(res);
+      } catch (err) {
+        showErr(err.message);
+      }
+    });
+
+    $("auth-form-login")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("auth-error")?.classList.add("hidden");
+      const username = ($("auth-login-user")?.value || "").trim();
+      const password = $("auth-login-pass")?.value || "";
+      try {
+        const res = await apiFetch("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ username, password })
+        });
+        $("auth-login-pass").value = "";
+        handleSuccess(res);
+      } catch (err) {
+        showErr(err.message);
+      }
+    });
+
+    $("auth-form-register")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("auth-error")?.classList.add("hidden");
+      const username = ($("auth-reg-user")?.value || "").trim();
+      const display_name = ($("auth-reg-name")?.value || "").trim();
+      const password = $("auth-reg-pass")?.value || "";
+      try {
+        const res = await apiFetch("/api/auth/register", {
+          method: "POST",
+          body: JSON.stringify({ username, display_name, password })
+        });
+        $("auth-reg-pass").value = "";
+        handleSuccess(res);
+      } catch (err) {
+        showErr(err.message);
+      }
+    });
+
+    $("btn-user")?.addEventListener("click", () => {
+      const u = state.auth?.user;
+      if (!u) {
+        openAuthGate("guest");
+        return;
+      }
+      $("acc-name").textContent = u.display_name || u.username || "—";
+      const roleLabels = {
+        admin: "Administrador",
+        user: "Usuario registrado",
+        guest: "Invitado"
+      };
+      $("acc-role").textContent = roleLabels[u.role] || "Invitado";
+      $("acc-role").className = `badge ${u.role === "admin" ? "badge-ok" : "badge-info"}`;
+      $("acc-user").textContent = u.role === "guest" ? "" : `@${u.username}`;
+      $("account-modal")?.classList.remove("hidden");
+    });
+
+    $("btn-close-account")?.addEventListener("click", () => $("account-modal")?.classList.add("hidden"));
+    $("btn-switch-user")?.addEventListener("click", () => {
+      clearAuthLocal();
+      updateUserBadge();
+      $("account-modal")?.classList.add("hidden");
+      openAuthGate("guest");
+    });
+  }
+
   /* ---------- Init & Events ---------- */
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
@@ -1662,6 +1821,9 @@
     loadPortfolioLocal();
     loadGoalPlanLocal();
     syncGoalWizardUi();
+    loadAuthLocal();
+    wireAuthForms();
+    updateUserBadge();
 
     // Navbar tabs
     document.querySelectorAll(".nav-link").forEach((btn) => {
@@ -1969,7 +2131,23 @@
       document.querySelector('.nav-link[data-tab="cartera"]').click();
     });
 
-    await loadSnapshotAndBoot();
+    if (state.auth?.token) {
+      await loadSnapshotAndBoot();
+      apiFetch("/api/auth/me")
+        .then((res) => {
+          if (res && res.authenticated === false) {
+            clearAuthLocal();
+            updateUserBadge();
+            openAuthGate("guest");
+          } else if (res && res.user) {
+            saveAuthLocal({ token: state.auth.token, user: res.user });
+            updateUserBadge();
+          }
+        })
+        .catch(() => { /* ignore transient network issues */ });
+    } else {
+      openAuthGate("guest");
+    }
   }
 
   init();

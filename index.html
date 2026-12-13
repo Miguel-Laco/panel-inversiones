@@ -27,6 +27,7 @@
         <button type="button" class="nav-link" data-tab="miplan">Mi Plan</button>
       </nav>
       <div class="nav-actions">
+        <button id="btn-user" type="button" class="btn btn-sm hidden" title="Cuenta activa" aria-label="Cuenta activa"><span class="btn-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span><span class="btn-label" id="btn-user-label">Cuenta</span></button>
         <button id="btn-refresh" type="button" class="btn btn-sm" title="Actualizar cotizaciones ahora" aria-label="Actualizar cotizaciones"><span class="btn-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></span><span class="btn-label">Actualizar</span></button>
         <button id="btn-theme" type="button" class="btn btn-sm" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema"><span class="btn-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span><span class="btn-label">Tema oscuro</span></button>
         <button id="btn-settings" type="button" class="btn btn-sm" title="Configurar URL del servidor" aria-label="Configurar API"><span class="btn-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="btn-label">API</span></button>
@@ -807,6 +808,81 @@
       <span>Fuentes gratuitas en vivo: Data912 · Bonistas · CompararFondos · ArgentinaDatos · BCRA · FRED · DolarApi · CriptoYa · Yahoo Finance</span>
       <span>Herramienta educativa y analítica · No constituye asesoramiento financiero regulado.</span>
     </footer>
+  </div>
+
+  <!-- Modal Acceso / Login / Invitado -->
+  <div id="auth-gate-modal" class="modal-backdrop auth-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal auth-modal">
+      <div style="display:flex; align-items:center; gap:9px;">
+        <span class="nav-logo">M</span>
+        <div>
+          <h3 id="auth-modal-title" style="margin:0; font-size:16px;">Monitor Financiero</h3>
+          <div class="muted" style="font-size:12px;">Identificate para continuar</div>
+        </div>
+      </div>
+
+      <div class="segmented" style="width:100%; justify-content:space-between;">
+        <button type="button" class="auth-tab active" data-auth-tab="guest" style="flex:1;">Invitado</button>
+        <button type="button" class="auth-tab" data-auth-tab="login" style="flex:1;">Ingresar</button>
+        <button type="button" class="auth-tab" data-auth-tab="register" style="flex:1;">Registrarse</button>
+      </div>
+
+      <form id="auth-form-guest" class="auth-form">
+        <div>
+          <label for="auth-guest-name" class="kpi-label">Tu nombre o apodo</label>
+          <input id="auth-guest-name" type="text" class="input" minlength="2" maxlength="32" placeholder="Ej: Juan" autocomplete="name" required />
+        </div>
+        <div class="muted" style="font-size:11.5px;">Sin registro ni clave. Solo tu nombre para personalizar tu sesión.</div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Entrar como invitado</button>
+      </form>
+
+      <form id="auth-form-login" class="auth-form hidden">
+        <div>
+          <label for="auth-login-user" class="kpi-label">Usuario</label>
+          <input id="auth-login-user" type="text" class="input" minlength="3" maxlength="24" placeholder="Tu usuario" autocomplete="username" required />
+        </div>
+        <div>
+          <label for="auth-login-pass" class="kpi-label">Clave</label>
+          <input id="auth-login-pass" type="password" class="input" minlength="4" maxlength="128" placeholder="••••••" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Ingresar</button>
+      </form>
+
+      <form id="auth-form-register" class="auth-form hidden">
+        <div>
+          <label for="auth-reg-user" class="kpi-label">Usuario (letras y números, sin espacios)</label>
+          <input id="auth-reg-user" type="text" class="input" minlength="3" maxlength="24" placeholder="Ej: lucas26" autocomplete="username" required />
+        </div>
+        <div>
+          <label for="auth-reg-name" class="kpi-label">Nombre visible (opcional)</label>
+          <input id="auth-reg-name" type="text" class="input" maxlength="32" placeholder="Ej: Lucas" autocomplete="name" />
+        </div>
+        <div>
+          <label for="auth-reg-pass" class="kpi-label">Clave (mínimo 6 caracteres)</label>
+          <input id="auth-reg-pass" type="password" class="input" minlength="6" maxlength="128" placeholder="Mínimo 6 caracteres" autocomplete="new-password" required />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Crear cuenta</button>
+      </form>
+
+      <div id="auth-error" class="danger hidden" style="font-size:12px; font-weight:600;"></div>
+    </div>
+  </div>
+
+  <!-- Modal Cuenta Activa -->
+  <div id="account-modal" class="modal-backdrop hidden">
+    <div class="modal" style="max-width:380px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="margin:0; font-size:15px;">Tu sesión activa</h3>
+        <button id="btn-close-account" type="button" class="btn btn-sm">Cerrar</button>
+      </div>
+      <div class="info-banner" style="display:flex; flex-direction:column; gap:4px;">
+        <div><strong id="acc-name" style="color:var(--text); font-size:14px;">—</strong></div>
+        <div><span id="acc-role" class="badge badge-info">—</span> <span id="acc-user" class="muted" style="font-size:12px;"></span></div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button id="btn-switch-user" type="button" class="btn btn-primary btn-sm">Cambiar usuario / Salir</button>
+      </div>
+    </div>
   </div>
 
   <!-- Modal Configuración URL API -->
