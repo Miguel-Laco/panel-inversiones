@@ -254,7 +254,19 @@
     const height = 205;
     const chartH = 132;
     const topPad = 28;
+    const hasPast = items.some((d) => Boolean(d.past));
+    const firstFutureIdx = items.findIndex((d) => !d.past);
     let todayLineX = null;
+    let todayAnchor = "middle";
+    if (splitToday && firstFutureIdx >= 0) {
+      if (hasPast && firstFutureIdx > 0) {
+        todayLineX = 18 + firstFutureIdx * colW;
+        todayAnchor = "middle";
+      } else if (!hasPast && firstFutureIdx === 0) {
+        todayLineX = 14;
+        todayAnchor = "start";
+      }
+    }
 
     const bars = items.map((d, i) => {
       const val = Number(d[valueKey] || 0);
@@ -263,17 +275,16 @@
       const bw = Math.floor(colW * 0.64);
       const y = topPad + (chartH - barH);
       const isPast = Boolean(d.past);
-      if (splitToday && !isPast && todayLineX === null && i > 0) {
-        todayLineX = 18 + i * colW;
-      }
       const lbl = val <= 0 ? "" : (isArs
         ? "$" + (val >= 1e6 ? (val / 1e6).toFixed(1) + "M" : Math.round(val / 1000) + "k")
         : "$" + (val >= 1000 ? (val / 1000).toFixed(1) + "k" : val.toFixed(0)));
       const fill = isPast ? "var(--muted)" : color;
       const opacity = isPast ? "0.38" : "1";
+      const tipDesc = `${d.fecha || d.month || d.label} (${isPast ? "ya cobrado est." : "pendiente"}): ${isArs ? fmtArs(val) : fmtUsd(val)}`;
       return `
-        <g opacity="${opacity}">
-          ${barH > 0 ? `<rect x="${x}" y="${y}" width="${bw}" height="${barH}" rx="5" fill="${fill}"><title>${esc(d.fecha || d.month)} (${isPast ? "ya cobrado est." : "pendiente"}): ${isArs ? fmtArs(val) : fmtUsd(val)}</title></rect>` : ""}
+        <g opacity="${opacity}" data-tip="${esc(tipDesc)}" style="cursor:pointer;">
+          <rect x="${18 + i * colW}" y="${topPad}" width="${colW}" height="${chartH}" fill="transparent" />
+          ${barH > 0 ? `<rect x="${x}" y="${y}" width="${bw}" height="${barH}" rx="5" fill="${fill}"><title>${esc(tipDesc)}</title></rect>` : ""}
           ${lbl ? `<text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle" fill="${isPast ? "var(--muted)" : "var(--text)"}" font-size="11" font-weight="600">${lbl}</text>` : ""}
           <text x="${x + bw / 2}" y="${topPad + chartH + 18}" text-anchor="middle" fill="var(--muted)" font-size="11">${esc(d.label)}</text>
         </g>
@@ -282,10 +293,14 @@
 
     const marker = todayLineX !== null
       ? `<line x1="${todayLineX}" y1="12" x2="${todayLineX}" y2="${topPad + chartH + 2}" stroke="var(--warning)" stroke-width="1.5" stroke-dasharray="4 3" />
-         <text x="${todayLineX}" y="11" text-anchor="middle" fill="var(--warning)" font-size="10" font-weight="700">HOY</text>`
+         <text x="${todayLineX}" y="11" text-anchor="${todayAnchor}" fill="var(--warning)" font-size="10" font-weight="700">HOY</text>`
       : "";
 
-    return `<svg viewBox="0 0 ${width} ${height}" style="width:100%; min-width:${Math.min(width, 460)}px; height:auto;">
+    const svgStyle = items.length <= 8
+      ? "width:100%; height:auto; display:block;"
+      : `width:100%; min-width:${Math.min(width, 460)}px; height:auto; display:block;`;
+
+    return `<svg viewBox="0 0 ${width} ${height}" style="${svgStyle}">
       <line x1="12" y1="${topPad + chartH}" x2="${width - 12}" y2="${topPad + chartH}" stroke="var(--border)" />
       ${marker}
       ${bars}
@@ -319,7 +334,7 @@
     const midD = fmtShortDate(series[Math.floor(series.length / 2)].date);
     const lastD = fmtShortDate(series[series.length - 1].date);
 
-    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; min-width:420px; height:auto;">
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;">
       <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="var(--border)" />
       <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + pH}" stroke="var(--border)" />
       <path d="${areaPath}" fill="${fill}" />
@@ -631,12 +646,12 @@
       const tea = Number(hasKnownRate ? (d.tea ?? d.tna) : (isArs ? 18.0 : 5.0));
       const mRate = Math.pow(1 + tea / 100, 1 / 12) - 1;
       let bal = base;
+      const baseNow = new Date();
       for (let m = 1; m <= 12; m++) {
         const gain = bal * mRate;
         bal += gain;
-        const dt = new Date();
-        dt.setMonth(dt.getMonth() + m);
-        const iso = dt.toISOString().slice(0, 10);
+        const dt = new Date(baseNow.getFullYear(), baseNow.getMonth() + m, 1);
+        const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-01`;
         rows.push({ fecha: iso, label: fmtShortDate(iso), tipo: "Rendimiento mensual estimado", monto: gain, acumulado: bal });
       }
       totalDisp = bal;
@@ -689,14 +704,18 @@
       const vn = Math.round(blocks * 100);
 
       const lc = d.lifecycle || {};
-      const pastSlots = (lc.estimated_past_payments || []).map((p) => ({
-        fecha: p.fecha,
-        label: fmtShortDate(p.fecha),
-        tipo: "Pago anterior (estimado)",
-        monto: Number(p.monto || 0) * blocks,
-        acumulado: 0,
-        past: true
-      }));
+      const nowLocal = new Date();
+      const todayIso = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, "0")}-${String(nowLocal.getDate()).padStart(2, "0")}`;
+      const pastSlots = (lc.estimated_past_payments || [])
+        .filter((p) => String(p.fecha || "").slice(0, 10) < todayIso)
+        .map((p) => ({
+          fecha: p.fecha,
+          label: fmtShortDate(p.fecha),
+          tipo: "Pago anterior (estimado)",
+          monto: Number(p.monto || 0) * blocks,
+          acumulado: 0,
+          past: true
+        }));
 
       let acc = 0;
       rows = (d.cashflows || []).map((cf) => {
