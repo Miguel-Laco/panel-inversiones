@@ -22,8 +22,19 @@
     auth: null,
     snapshot: null,
     discover: null,
-    activeTab: "resumen",
+    activeTab: "simulador",
     dashHorizon: "1y",
+    incomeTarget: {
+      mode: "monthly_income",
+      targetAmount: 500,
+      currency: "USD",
+      horizonYears: 1,
+      riskStyle: "mixto",
+      availableCapital: null,
+      useAvailableCapital: false,
+      broker: "iol_gold",
+      result: null
+    },
     lastPortfolioEval: null,
     lastPortfolioCf: null,
     alerts: [],
@@ -538,6 +549,7 @@
     updateClocksAndTimers();
     evaluateAlerts();
     renderDashboard();
+    updateIncomeTargetEquiv();
   }
 
   async function loadMarketPulse() {
@@ -1807,6 +1819,180 @@
     $("btn-import-goal-plan").disabled = !(data.holdings_for_import && data.holdings_for_import.length);
   }
 
+  /* ---------- Quiero Ganar (Cartera por Objetivo de Ingreso) ---------- */
+  function updateIncomeTargetEquiv() {
+    const it = state.incomeTarget;
+    const raw = parseFloat($("it-target")?.value);
+    const val = raw > 0 ? raw : it.targetAmount;
+    const mep = getMep();
+    const el = $("it-target-equiv");
+    if (!el) return;
+    el.textContent = it.currency === "USD"
+      ? `≈ ${fmtArs(val * mep)} ARS`
+      : `≈ ${fmtUsd(val / mep)}`;
+  }
+
+  function syncIncomeTargetUi() {
+    const it = state.incomeTarget;
+    document.querySelectorAll("[data-it-mode]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.itMode === it.mode);
+    });
+    document.querySelectorAll("[data-it-curr]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.itCurr === it.currency);
+    });
+    document.querySelectorAll("[data-it-yrs]").forEach((b) => {
+      b.classList.toggle("active", parseInt(b.dataset.itYrs, 10) === it.horizonYears);
+    });
+    document.querySelectorAll("[data-it-style]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.itStyle === it.riskStyle);
+    });
+    document.querySelectorAll("[data-it-use-avail]").forEach((b) => {
+      b.classList.toggle("active", (b.dataset.itUseAvail === "1") === Boolean(it.useAvailableCapital));
+    });
+    $("it-horizon-wrap")?.classList.toggle("hidden", it.mode !== "total_gain");
+    document.querySelectorAll(".it-preset").forEach((b) => {
+      const usd = parseInt(b.dataset.usd, 10);
+      const mult = it.mode === "total_gain" ? 4 : 1;
+      const showUsd = usd * mult;
+      b.dataset.effUsd = String(showUsd);
+      b.textContent = it.mode === "monthly_income"
+        ? `USD ${showUsd.toLocaleString("es-AR")}/mes`
+        : `USD ${showUsd.toLocaleString("es-AR")}`;
+    });
+    updateIncomeTargetEquiv();
+  }
+
+  function renderIncomeTarget(data) {
+    state.incomeTarget.result = data;
+    $("it-results")?.classList.remove("hidden");
+
+    const mep = Number(data.mep_rate || getMep());
+    const availUsd = data.available_capital_usd;
+    const feasEl = $("it-feasibility-banner");
+    if (feasEl) {
+      if (availUsd != null && availUsd > 0) {
+        feasEl.classList.remove("hidden");
+        const cov = Number(data.coverage_pct || 0);
+        const achvStr = data.mode === "monthly_income"
+          ? `${fmtUsd(data.achievable_monthly_usd)}/mes`
+          : `${fmtUsd(data.achievable_horizon_gain_usd)} en ${data.horizon_years} año(s)`;
+        $("it-feasibility-text").innerHTML = cov >= 100
+          ? `<strong class="success">✓ Tu capital (${fmtUsd(availUsd)}) alcanza y cubre el ${cov.toFixed(0)}% de tu meta.</strong> Estimado con tu plata: <strong>${esc(achvStr)}</strong>.`
+          : `<strong class="warning">Tu capital (${fmtUsd(availUsd)}) cubre el ${cov.toFixed(0)}% de lo necesario.</strong> Con tu plata generarías aprox. <strong>${esc(achvStr)}</strong> (faltan ${fmtUsd(data.gap_usd)} para el 100%).`;
+      } else {
+        feasEl.classList.add("hidden");
+      }
+    }
+
+    $("it-kpi-goal").textContent = data.goal_label || "—";
+    $("it-kpi-style").textContent = `${data.style_label || "Mixto"} · Riesgo ${data.risk_text || "—"}`;
+    $("it-kpi-cap").textContent = fmtUsd(data.invest_capital_usd);
+    $("it-kpi-cap-ars").textContent = `≈ ${fmtArs(data.invest_capital_ars)} · Com. est. ${fmtUsd(data.total_fee_usd)}`;
+    $("it-kpi-rate").textContent = `${Number(data.blended_annual_pct || 0).toFixed(1)}% anual`;
+    $("it-kpi-mix").textContent = `${data.fixed_income_weight_pct}% renta fija · ${data.variable_weight_pct}% variable`;
+
+    if (data.mode === "monthly_income") {
+      $("it-kpi-out").textContent = `≈ ${fmtUsd(data.est_monthly_total_usd)}/mes`;
+      $("it-kpi-breakdown").textContent = data.variable_weight_pct > 0
+        ? `Efectivo: ${fmtUsd(data.est_cash_monthly_usd)} · Crec.: ${fmtUsd(data.est_growth_monthly_usd)}`
+        : `100% cupones/intereses USD`;
+    } else {
+      $("it-kpi-out").textContent = `+${fmtUsd(data.est_horizon_gain_usd)}`;
+      $("it-kpi-breakdown").textContent = `En ${data.horizon_years} año(s) (prom. ${fmtUsd(data.est_monthly_total_usd)}/mes)`;
+    }
+
+    $("it-summary-box").innerHTML = `<strong>Lectura directa:</strong> ${esc(data.summary_es || "")}`;
+    $("it-honesty-note").textContent = data.honesty_note_es || "";
+
+    $("it-compare-strip").innerHTML = (data.style_comparison || []).map((c) => `
+      <button type="button" class="style-pick-card ${c.active ? "active" : ""}" data-it-cmp-style="${esc(c.style)}">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <strong style="font-size:12.5px;">${esc(c.label)}</strong>
+          <span class="badge ${c.style === "poco_riesgo" ? "badge-ok" : (c.style === "agresivo" ? "badge-warn" : "badge-info")}">${Number(c.blended_annual_pct).toFixed(1)}%</span>
+        </div>
+        <div class="tabular" style="font-size:15px; font-weight:800; margin-top:2px;">${fmtUsd(c.required_capital_usd)}</div>
+        <div class="muted tabular" style="font-size:11px;">≈ ${fmtArs(c.required_capital_usd * mep)} ARS · Riesgo ${esc(c.risk_text)}</div>
+      </button>
+    `).join("");
+
+    document.querySelectorAll("[data-it-cmp-style]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.incomeTarget.riskStyle = b.dataset.itCmpStyle;
+        syncIncomeTargetUi();
+        runIncomeTarget();
+      });
+    });
+
+    const clsEntries = Object.entries(data.class_weights_pct || {});
+    $("it-alloc-bar").innerHTML = clsEntries.map(([cls, pct], idx) =>
+      `<div style="width:${pct}%; background:${COLORS[idx % COLORS.length]};" data-tip="${esc(cls)}: ${pct}%"></div>`
+    ).join("");
+    $("it-class-legend").innerHTML = clsEntries.map(([cls, pct], idx) =>
+      `<span><strong style="color:${COLORS[idx % COLORS.length]};">●</strong> ${esc(cls)}: <strong>${pct}%</strong></span>`
+    ).join("");
+
+    $("it-tbody").innerHTML = (data.allocations || []).map((a) => `
+      <tr class="dash-row-click" data-it-tk="${esc(a.ticker)}" data-tip="${esc(a.role_es)}">
+        <td><strong>${esc(a.ticker)}</strong><div class="muted" style="font-size:11px;">${esc(a.nombre)}</div></td>
+        <td><span class="badge badge-info">${esc(a.rate_kind_es)}</span><div class="muted" style="font-size:11px; margin-top:2px;">${esc(a.role_es)}</div></td>
+        <td class="right"><strong>${a.weight_pct}%</strong></td>
+        <td class="right">${fmtUsd(a.amount_usd)}<div class="muted" style="font-size:11px;">≈ ${fmtArs(a.amount_ars)}</div></td>
+        <td class="right">${esc(a.unit_label || "—")}</td>
+        <td class="right"><strong class="success">+${fmtUsd(a.est_monthly_usd)}/mes</strong><div class="muted" style="font-size:11px;">+${fmtUsd(a.est_horizon_gain_usd)} en ${data.horizon_years}a</div></td>
+      </tr>
+    `).join("");
+
+    $("it-tbody")?.querySelectorAll("[data-it-tk]").forEach((row) => {
+      row.addEventListener("click", () => {
+        const tk = row.dataset.itTk === "IOLDOLD" ? "FIMA" : row.dataset.itTk;
+        switchTab("simulador");
+        selectInstrument(tk);
+      });
+    });
+
+    const cf = data.monthly_cashflow_12m || {};
+    const months = cf.months || [];
+    $("it-cf-badge").textContent = `${cf.months_covered || 0} de 12 meses con cobro (${fmtUsd(cf.total_year_cash_usd || 0)}/año)`;
+    const rowsChart = months.map((m) => ({
+      fecha: m.month,
+      label: fmtShortDate(m.month + "-01"),
+      monto: Number(m.total_usd || 0)
+    }));
+    $("it-cf-chart").innerHTML = renderBarSvg(rowsChart, { valueKey: "monto", isArs: false, color: "var(--c1)" });
+    $("btn-import-income-target").disabled = !(data.holdings_for_import && data.holdings_for_import.length);
+  }
+
+  async function runIncomeTarget() {
+    const it = state.incomeTarget;
+    const rawTgt = parseFloat($("it-target")?.value);
+    if (rawTgt > 0) it.targetAmount = rawTgt;
+    const rawAvail = parseFloat($("it-avail")?.value);
+    it.availableCapital = !Number.isNaN(rawAvail) && rawAvail > 0 ? rawAvail : null;
+    if (!it.availableCapital) it.useAvailableCapital = false;
+    it.broker = $("it-broker")?.value || "iol_gold";
+
+    $("it-results")?.classList.remove("hidden");
+    if ($("it-summary-box")) $("it-summary-box").textContent = "Armando cartera con cotizaciones en vivo...";
+    try {
+      const data = await apiFetch("/api/portfolio/income-target", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: it.mode,
+          target_amount: it.targetAmount,
+          currency: it.currency,
+          horizon_years: it.horizonYears,
+          risk_style: it.riskStyle,
+          available_capital: it.availableCapital,
+          use_available_capital: it.useAvailableCapital,
+          broker: it.broker
+        })
+      });
+      renderIncomeTarget(data);
+    } catch (err) {
+      if ($("it-summary-box")) $("it-summary-box").textContent = `No se pudo calcular: ${err.message}`;
+    }
+  }
+
   async function runGoalPlan(keepWizardOpen = false) {
     const gp = state.goalPlan;
     gp.age = parseInt($("gp-age").value, 10) || 35;
@@ -2014,8 +2200,8 @@
 
   /* ---------- Navegación unificada, Resumen, + Operación & Alertas ---------- */
   function switchTab(tabName) {
-    const valid = ["resumen", "simulador", "cartera", "comparador", "miplan", "alertas"];
-    const target = valid.includes(tabName) ? tabName : "resumen";
+    const valid = ["simulador", "ingresos", "cartera", "resumen", "comparador", "miplan", "alertas"];
+    const target = valid.includes(tabName) ? tabName : "simulador";
     state.activeTab = target;
     document.querySelectorAll(".side-link[data-tab]").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === target);
@@ -2025,6 +2211,7 @@
     });
     valid.forEach((t) => $(`tab-${t}`)?.classList.toggle("hidden", t !== target));
     $("more-sheet")?.classList.add("hidden");
+    if (target === "ingresos" && !state.incomeTarget.result) runIncomeTarget();
     if (target === "resumen") renderDashboard();
     if (target === "comparador") renderComparison();
     if (target === "cartera") refreshPortfolio();
@@ -2896,6 +3083,78 @@
 
     $("btn-import-goal-plan").addEventListener("click", () => {
       const holdings = state.goalPlan.result?.holdings_for_import || [];
+      if (!holdings.length) return;
+      state.portfolio = holdings;
+      savePortfolioLocal();
+      switchTab("cartera");
+    });
+
+    // Quiero Ganar (Income Target)
+    syncIncomeTargetUi();
+    $("btn-go-miplan")?.addEventListener("click", () => switchTab("miplan"));
+    document.querySelectorAll("[data-it-mode]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.incomeTarget.mode = b.dataset.itMode;
+        syncIncomeTargetUi();
+        runIncomeTarget();
+      });
+    });
+    document.querySelectorAll("[data-it-curr]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const nextC = b.dataset.itCurr;
+        if (nextC === state.incomeTarget.currency) return;
+        const mep = getMep();
+        const curT = parseFloat($("it-target")?.value) || state.incomeTarget.targetAmount;
+        const nextT = nextC === "ARS" ? Math.round(curT * mep) : Math.max(50, Math.round(curT / mep));
+        state.incomeTarget.currency = nextC;
+        state.incomeTarget.targetAmount = nextT;
+        if ($("it-target")) $("it-target").value = String(nextT);
+        const curAv = parseFloat($("it-avail")?.value);
+        if (!Number.isNaN(curAv) && curAv > 0) {
+          const nextAv = nextC === "ARS" ? Math.round(curAv * mep) : Math.max(100, Math.round(curAv / mep));
+          $("it-avail").value = String(nextAv);
+        }
+        syncIncomeTargetUi();
+        runIncomeTarget();
+      });
+    });
+    document.querySelectorAll("[data-it-yrs]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.incomeTarget.horizonYears = parseInt(b.dataset.itYrs, 10) || 1;
+        syncIncomeTargetUi();
+        runIncomeTarget();
+      });
+    });
+    document.querySelectorAll(".it-preset").forEach((b) => {
+      b.addEventListener("click", () => {
+        const effUsd = parseInt(b.dataset.effUsd || b.dataset.usd, 10) || 500;
+        const mep = getMep();
+        const val = state.incomeTarget.currency === "ARS" ? Math.round(effUsd * mep) : effUsd;
+        state.incomeTarget.targetAmount = val;
+        if ($("it-target")) $("it-target").value = String(val);
+        updateIncomeTargetEquiv();
+        runIncomeTarget();
+      });
+    });
+    document.querySelectorAll("[data-it-style]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.incomeTarget.riskStyle = b.dataset.itStyle;
+        syncIncomeTargetUi();
+        runIncomeTarget();
+      });
+    });
+    document.querySelectorAll("[data-it-use-avail]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.incomeTarget.useAvailableCapital = b.dataset.itUseAvail === "1";
+        syncIncomeTargetUi();
+        runIncomeTarget();
+      });
+    });
+    $("it-target")?.addEventListener("input", updateIncomeTargetEquiv);
+    $("it-broker")?.addEventListener("change", runIncomeTarget);
+    $("btn-it-calc")?.addEventListener("click", runIncomeTarget);
+    $("btn-import-income-target")?.addEventListener("click", () => {
+      const holdings = state.incomeTarget.result?.holdings_for_import || [];
       if (!holdings.length) return;
       state.portfolio = holdings;
       savePortfolioLocal();
