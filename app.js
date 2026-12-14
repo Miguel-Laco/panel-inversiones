@@ -611,25 +611,62 @@
     });
   }
 
+  function recLabelEs(key) {
+    return {
+      strong_buy: "Compra fuerte",
+      buy: "Compra",
+      hold: "Mantener",
+      underperform: "Bajo desempeño",
+      sell: "Venta"
+    }[String(key || "").toLowerCase()] || "";
+  }
+
   function simulateFeaturedPreview(inst, amountUsd) {
     const fee = calcFee(amountUsd, inst.kind, state.sim.broker, state.sim.customFee);
     if (inst.kind === "fci") {
       const isArs = inst.currency !== "USD";
       const rate = inst.tea ?? inst.tna;
-      if (rate == null) return { isArs, gain: null, horizonTag: "Variable" };
+      if (rate == null) return { isArs, mode: "pct", pct: null, gain: null, horizonTag: "Variable" };
       const base = isArs ? amountUsd * getMep() : amountUsd;
-      return { isArs, gain: base * (Number(rate) / 100), horizonTag: "en 1 año" };
+      return { isArs, mode: "cash", gain: base * (Number(rate) / 100), horizonTag: "est. 1 año" };
     }
     if (inst.kind === "cedear" || inst.kind === "us_stock" || inst.kind === "arg_stock") {
-      const total = fee.netAmount * Math.pow(1.09, 3);
-      return { isArs: false, gain: total - amountUsd, horizonTag: "est. 3 años" };
+      if (inst.analyst_upside_pct != null && Number(inst.analyst_count || 0) >= 3) {
+        return {
+          isArs: inst.currency === "ARS",
+          mode: "pct",
+          pct: Number(inst.analyst_upside_pct),
+          suffix: "%",
+          horizonTag: inst.currency === "ARS" ? "obj. 12m ARS" : "obj. 12m"
+        };
+      }
+      if (inst.cagr_3y_pct != null) {
+        return {
+          isArs: false,
+          mode: "pct",
+          pct: Number(inst.cagr_3y_pct),
+          suffix: "%/año",
+          horizonTag: "real 3a"
+        };
+      }
+      if (inst.return_3y_pct != null) {
+        return {
+          isArs: false,
+          mode: "pct",
+          pct: Number(inst.return_3y_pct),
+          suffix: "%",
+          horizonTag: "real 3a"
+        };
+      }
+      return { isArs: false, mode: "none", horizonTag: "Variable" };
     }
     const px = Number(inst.price_live || 0);
-    if (px <= 0 || !inst.cashflows?.length) return { isArs: false, gain: 0, horizonTag: "a vto." };
+    if (px <= 0 || !inst.cashflows?.length) return { isArs: false, mode: "cash", gain: 0, horizonTag: "a vto." };
     const blocks = fee.netAmount / px;
     const total = inst.cashflows.reduce((a, c) => a + Number(c.monto || 0) * blocks, 0);
     return {
       isArs: false,
+      mode: "cash",
       gain: total - amountUsd,
       horizonTag: inst.maturity ? `a ${String(inst.maturity).slice(0, 4)}` : "a vto."
     };
@@ -648,6 +685,7 @@
       state.quotesLoadedAt = Date.now();
       $("disc-explanation").textContent = data.filter_explanation || "";
       renderFeaturedCards();
+      renderComparison();
     } catch (err) {
       $("disc-explanation").textContent = `Error al filtrar: ${err.message}`;
     }
@@ -662,15 +700,26 @@
     $("featured-cards").innerHTML = list.map((inst, idx) => {
       const active = inst.id === state.sim.selectedTicker;
       const prev = simulateFeaturedPreview(inst, state.sim.amountUsd);
-      let gainHtml = `<span class="muted" style="font-weight:600;">Rend. variable</span>`;
-      if (prev.gain != null) {
+      let gainHtml = `<span class="muted" style="font-weight:600;">Ver análisis</span>`;
+      if (prev.mode === "cash" && prev.gain != null) {
         const prefix = prev.gain >= 0 ? "+" : "";
         const valStr = prev.isArs ? `${prefix}${fmtArs(prev.gain)}` : `${prefix}${fmtUsd(prev.gain)}`;
         gainHtml = `<span class="tabular ${prev.gain >= 0 ? "success" : "danger"}" style="font-weight:700;">${valStr}</span> <span class="muted" style="font-size:10.5px; font-weight:500;">${esc(prev.horizonTag || "")}</span>`;
+      } else if (prev.mode === "pct" && prev.pct != null) {
+        const prefix = prev.pct >= 0 ? "+" : "";
+        gainHtml = `<span class="tabular ${prev.pct >= 0 ? "success" : "danger"}" style="font-weight:700;">${prefix}${prev.pct.toFixed(1)}${esc(prev.suffix || "%")}</span> <span class="muted" style="font-size:10.5px; font-weight:500;">${esc(prev.horizonTag || "")}</span>`;
       }
       let rateStr;
-      if (inst.kind === "cedear" || inst.kind === "arg_stock") {
-        rateStr = `Renta Variable · ${esc(inst.sector || "")}`;
+      if (inst.kind === "cedear" || inst.kind === "arg_stock" || inst.kind === "us_stock") {
+        if (inst.analyst_upside_pct != null && Number(inst.analyst_count || 0) >= 3) {
+          const rLbl = recLabelEs(inst.recommendation_key);
+          const r3 = inst.return_3y_pct != null ? ` · 3a ${inst.return_3y_pct >= 0 ? "+" : ""}${Number(inst.return_3y_pct).toFixed(0)}%` : "";
+          rateStr = `Consenso ${inst.analyst_count}${rLbl ? " (" + esc(rLbl) + ")" : ""}${r3}`;
+        } else if (inst.return_3y_pct != null) {
+          rateStr = `Hist. 3a: ${inst.return_3y_pct >= 0 ? "+" : ""}${Number(inst.return_3y_pct).toFixed(1)}% · ${esc(inst.sector || "RV")}`;
+        } else {
+          rateStr = `Renta Variable · ${esc(inst.sector || "")}`;
+        }
       } else if (inst.kind === "fci") {
         const rVal = inst.tea ?? inst.tna;
         rateStr = rVal != null ? `TEA ${Number(rVal).toFixed(1)}% ${esc(inst.currency)}` : `Rend. variable ${esc(inst.currency)}`;
@@ -765,6 +814,14 @@
     let nextText = "";
 
     const isEq = ["cedear", "us_stock", "arg_stock"].includes(d.kind);
+    let totalLabel = "Total estimado a cobrar";
+    let gainLabel = "Ganancia neta";
+    let rateLabel = "Tasa / Indicador clave";
+    let totalTip = "Suma total que recibirías al final del plazo (tu capital invertido más los intereses o la ganancia estimada).";
+    let gainTip = "Lo que ganás limpio por encima de lo que pusiste, ya descontando comisiones e impuestos del broker.";
+    let rateTip = "TIR es la tasa anual real si mantenés un bono/ON hasta el vencimiento. En acciones mostramos indicadores de tendencia y valuación.";
+    let eqHasProjection = true;
+
     if (d.kind === "fci") {
       stageEl.classList.add("hidden");
       lcBar.classList.add("hidden");
@@ -796,30 +853,64 @@
     } else if (isEq) {
       stageEl.classList.add("hidden");
       lcBar.classList.add("hidden");
-      investDisp = amountUsd;
+      isArs = d.kind === "arg_stock" && d.currency === "ARS";
+      investDisp = isArs ? amountUsd * mep : amountUsd;
+      const netInv = fee.netAmount * (isArs ? mep : 1);
       const tech = d.technicals || {};
       const fund = d.fundamentals || {};
       const stats3y = d.history_3y_stats || {};
-      const netUsd = fee.netAmount;
       const ret3 = stats3y.return_3y_pct;
-      const cagr = ret3 != null ? Math.pow(Math.max(0.2, 1 + ret3 / 100), 1 / 3) - 1 : 0.09;
-      totalDisp = netUsd * Math.pow(1 + cagr, 3);
+      const cagr3 = stats3y.cagr_3y_pct;
+      const ddHi = stats3y.pct_from_high;
+      const upside = fund.analyst_upside_pct;
+      const anCnt = Number(fund.analyst_count || 0);
+      const hasConsensus = fund.target_mean_price > 0 && anCnt >= 3 && upside != null;
 
       if (d.kind === "cedear" && d.cedear_ars) {
-        const qty = Math.floor((netUsd * ccl) / d.cedear_ars);
+        const qty = Math.floor((fee.netAmount * ccl) / d.cedear_ars);
         nomText = `≈ ${qty.toLocaleString("es-AR")} CEDEARs · Com: ${fmtUsd(fee.feeAmount)}`;
         $("det-price-tag").textContent = `US ${fmtUsd(d.price_live)} · CEDEAR ${fmtArs(d.cedear_ars)} (Ratio ${d.ratio || "?"}:1)`;
       } else {
-        nomText = `Neto invertido: ${fmtUsd(netUsd)} · Com: ${fmtUsd(fee.feeAmount)}`;
-        $("det-price-tag").textContent = `Precio: ${d.currency === "ARS" ? fmtArs(d.price_live) : fmtUsd(d.price_live)}`;
+        nomText = `Neto invertido: ${isArs ? fmtArs(netInv) : fmtUsd(netInv)} · Com: ${isArs ? fmtArs(fee.feeAmount * mep) : fmtUsd(fee.feeAmount)}`;
+        $("det-price-tag").textContent = `Precio: ${isArs ? fmtArs(d.price_live) : fmtUsd(d.price_live)}`;
       }
-      horizonText = ret3 != null ? `Según ritmo histórico 3a (${ret3 >= 0 ? "+" : ""}${ret3}%)` : "Referencia 9% anual";
-      rateText = tech.rsi_14 != null ? `RSI 14: ${tech.rsi_14}` : (fund.trailing_pe ? `P/E: ${Number(fund.trailing_pe).toFixed(1)}` : "Renta Variable");
-      nextText = d.context?.earnings_date ? `Próx. balance: ${d.context.earnings_date}` : (tech.trend_signals?.rsi_zone || "Sin pagos fijos");
+
+      if (hasConsensus) {
+        totalLabel = isArs ? "Consenso analistas (12m ARS)" : "Consenso Wall Street (12m)";
+        gainLabel = isArs ? "Potencial est. (12m ARS)" : "Potencial est. (12m)";
+        totalTip = "Promedio de precio objetivo a 12 meses estimado por analistas profesionales (Yahoo Finance). Es orientativo y NO está garantizado.";
+        gainTip = "Diferencia estimada a 12 meses si la acción alcanzara el objetivo promedio de analistas, neta de comisión inicial.";
+        totalDisp = netInv * (1 + Number(upside) / 100);
+        const recEs = recLabelEs(fund.recommendation_key);
+        const targetDisp = isArs ? fmtArs(fund.target_mean_price) : `USD ${Number(fund.target_mean_price).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        horizonText = `Obj. ${targetDisp} (${upside >= 0 ? "+" : ""}${Number(upside).toFixed(1)}%) · ${anCnt} anal.${recEs ? " (" + recEs + ")" : ""}`;
+      } else if (ret3 != null) {
+        totalLabel = "Si invertías hace 3 años";
+        gainLabel = "Resultado histórico (3a)";
+        totalTip = "Simulación real de cuánto tendrías hoy si hubieras invertido este monto hace 3 años. El pasado NO garantiza resultados futuros.";
+        gainTip = "Ganancia o pérdida real acumulada en los últimos 3 años neta de comisión inicial.";
+        totalDisp = netInv * (1 + Number(ret3) / 100);
+        horizonText = `Dato histórico real (${ret3 >= 0 ? "+" : ""}${Number(ret3).toFixed(1)}%${cagr3 != null ? " · " + Number(cagr3).toFixed(1) + "%/año" : ""}) · pasado ≠ futuro`;
+      } else {
+        eqHasProjection = false;
+        totalLabel = "Escenario variable";
+        gainLabel = "Rendimiento futuro";
+        totalDisp = investDisp;
+        horizonText = "Sin suficiente histórico en Yahoo Finance";
+      }
+
+      rateLabel = "Indicadores clave";
+      rateTip = "RSI-14 (<30 sobreventa, >70 sobrecompra), Forward P/E (valuación s/ ganancias esperadas) y distancia desde el máximo de 3 años.";
+      rateText = tech.rsi_14 != null ? `RSI 14: ${tech.rsi_14}` : (fund.forward_pe ? `Fwd P/E: ${Number(fund.forward_pe).toFixed(1)}x` : "Renta Variable");
+      const nextParts = [];
+      if (ddHi != null) nextParts.push(`Desde máx 3a: ${Number(ddHi).toFixed(1)}%`);
+      if (d.context?.earnings_date) nextParts.push(`Balance: ${d.context.earnings_date}`);
+      else if (tech.rsi_14 != null && fund.forward_pe) nextParts.push(`Fwd P/E: ${Number(fund.forward_pe).toFixed(1)}x`);
+      nextText = nextParts.join(" · ") || (tech.trend_signals?.rsi_zone || "Sin pagos fijos");
 
       $("det-chart-title").textContent = `Evolución histórica de los últimos 3 años (${d.currency === "ARS" ? "ARS" : "USD"})`;
       $("det-chart-subtitle").textContent = stats3y.low_3y != null
-        ? `Retorno 3a: ${ret3 >= 0 ? "+" : ""}${ret3}% · Mín: ${stats3y.low_3y} · Máx: ${stats3y.high_3y}`
+        ? `Retorno 3a: ${ret3 >= 0 ? "+" : ""}${ret3}%${cagr3 != null ? " (" + cagr3 + "%/año)" : ""} · Mín: ${stats3y.low_3y} · Máx: ${stats3y.high_3y}`
         : "Sin pagos fijos (renta variable)";
       $("det-chart").innerHTML = renderLineSvg3Y(d.history_3y || [], d.currency);
       $("det-table-wrap").classList.add("hidden");
@@ -884,19 +975,67 @@
     const gain = totalDisp - investDisp;
     const gainPct = investDisp > 0 ? (gain / investDisp) * 100 : 0;
 
-    $("det-total-label").textContent = isEq ? "Proyección a 3 años (si repite ritmo)" : "Total estimado a cobrar";
-    $("det-gain-label").textContent = isEq ? "Ganancia estimada (3a)" : "Ganancia neta";
+    $("det-total-label").textContent = totalLabel;
+    $("det-gain-label").textContent = gainLabel;
+    if ($("det-rate-label")) $("det-rate-label").textContent = rateLabel;
+    $("det-kpi-total-box")?.setAttribute("data-tip", totalTip);
+    $("det-kpi-gain-box")?.setAttribute("data-tip", gainTip);
+    $("det-kpi-rate-box")?.setAttribute("data-tip", rateTip);
+
     $("det-invest").textContent = fmt(investDisp);
     $("det-nominals").textContent = nomText;
-    $("det-total").textContent = fmt(totalDisp);
-    $("det-horizon").textContent = horizonText;
-    $("det-gain").textContent = (gain >= 0 ? "+" : "") + fmt(gain);
-    $("det-gain").className = `kpi-value tabular ${gain >= 0 ? "success" : "danger"}`;
-    $("det-fee-note").textContent = `${gain >= 0 ? "+" : ""}${gainPct.toFixed(1)}% neto · ${fee.note}`;
+
+    if (isEq && !eqHasProjection) {
+      $("det-total").textContent = "Variable";
+      $("det-horizon").textContent = horizonText;
+      $("det-gain").textContent = "Sin tasa fija";
+      $("det-gain").className = "kpi-value tabular muted";
+      $("det-fee-note").textContent = `Renta variable · ${fee.note}`;
+    } else {
+      $("det-total").textContent = fmt(totalDisp);
+      $("det-horizon").textContent = horizonText;
+      $("det-gain").textContent = (gain >= 0 ? "+" : "") + fmt(gain);
+      $("det-gain").className = `kpi-value tabular ${gain >= 0 ? "success" : "danger"}`;
+      if (isEq && d.fundamentals?.target_mean_price > 0 && Number(d.fundamentals?.analyst_count || 0) >= 3) {
+        const ret3 = d.history_3y_stats?.return_3y_pct;
+        const h3Txt = ret3 != null ? ` · Hist. 3a: ${ret3 >= 0 ? "+" : ""}${ret3}% (pasado)` : "";
+        $("det-fee-note").textContent = `${gain >= 0 ? "+" : ""}${gainPct.toFixed(1)}% neto est.${h3Txt}`;
+      } else {
+        $("det-fee-note").textContent = `${gain >= 0 ? "+" : ""}${gainPct.toFixed(1)}% neto · ${fee.note}`;
+      }
+    }
     $("det-rate").textContent = rateText;
     $("det-next").textContent = nextText;
     $("det-pro").textContent = d.pro || "—";
     $("det-con").textContent = d.con || "—";
+
+    const diag = d.diagnosis;
+    const diagBox = $("det-diagnosis-box");
+    if (diagBox && diag) {
+      diagBox.classList.remove("hidden");
+      const vBadge = $("diag-verdict-badge");
+      const rBadge = $("diag-risk-badge");
+      const toneMap = { ok: "badge-ok", warn: "badge-warn", danger: "badge-danger", info: "badge-info" };
+      vBadge.textContent = diag.verdict_label || "Diagnóstico";
+      vBadge.className = `badge ${toneMap[diag.verdict_tone] || "badge-info"}`;
+      rBadge.textContent = `Riesgo ${diag.risk_text || "—"}`;
+      rBadge.className = `badge ${Number(diag.risk_score_5 || 3) >= 4 ? "badge-warn" : "badge-info"}`;
+      $("diag-summary").textContent = diag.plain_summary_es || "";
+      $("diag-for-who").textContent = diag.for_who_es || "";
+      $("diag-avoid-if").textContent = diag.avoid_if_es || "";
+      $("diag-method").textContent = diag.methodology_note_es || "";
+      $("diag-signals").innerHTML = (diag.signals || []).map((s) => {
+        const cCls = s.tone === "ok" ? "success" : (s.tone === "warn" ? "warning" : (s.tone === "danger" ? "danger" : ""));
+        return `<span class="diag-sig-pill"><span class="muted">${esc(s.label)}:</span> <strong class="tabular ${cCls}">${esc(s.value)}</strong></span>`;
+      }).join("");
+      const aiBox = $("det-ai-analysis");
+      if (aiBox) {
+        aiBox.classList.add("hidden");
+        aiBox.innerHTML = "";
+      }
+    } else if (diagBox) {
+      diagBox.classList.add("hidden");
+    }
 
     if (d.recommendation_es) {
       recEl.innerHTML = `<strong>Lectura rápida:</strong> ${esc(d.recommendation_es)}`;
@@ -1204,7 +1343,19 @@
 
     insts.forEach((inst) => {
       const fee = calcFee(amountUsd, inst.kind, state.sim.broker, state.sim.customFee);
-      if (inst.kind === "fci" && inst.currency !== "USD") {
+      if (inst.currency === "ARS" || (inst.kind === "fci" && inst.currency !== "USD")) {
+        if (inst.kind === "arg_stock") {
+          const histCagr = inst.cagr_3y_pct != null ? Math.max(-25, Math.min(80, Number(inst.cagr_3y_pct))) : 15.0;
+          const eqArs = fee.netAmount * mep * Math.pow(1 + histCagr / 100, years);
+          const gainPct = ((eqArs - amountArs) / amountArs) * 100;
+          arsRows.push({
+            inst,
+            eqArs,
+            gainPct,
+            note: `Acción AR en ARS · ref. histórica ${histCagr >= 0 ? "+" : ""}${histCagr.toFixed(1)}%/año (no garantizado)`
+          });
+          return;
+        }
         const annualPct = Number(inst.tea || inst.tna || 18.0);
         const eqArs = amountArs * Math.pow(1 + annualPct / 100, years);
         const gainPct = ((eqArs - amountArs) / amountArs) * 100;
@@ -1217,7 +1368,7 @@
         return;
       }
 
-      let annualPct = Number(inst.tir || (inst.kind === "fci" ? 5.0 : 9.0));
+      let annualPct = 0;
       let note = `Proyectado a ${years} año(s) en USD`;
       if (inst.kind === "fci") {
         annualPct = Number(inst.tea || inst.tna || 5.0);
@@ -1225,20 +1376,32 @@
           ? `FCI en USD al ${annualPct.toFixed(1)}% TEA (${years} año(s))`
           : `FCI en USD · estimación de referencia ${annualPct.toFixed(1)}% anual`;
       } else if (inst.kind === "on" || inst.kind === "bond") {
+        annualPct = Number(inst.tir || 8.0);
         if (inst.maturity) {
           const matDate = new Date(inst.maturity);
           const yrsToMat = (matDate - new Date()) / (365 * 86400 * 1000);
           if (yrsToMat < years) {
-            note = `Vence antes (${fmtShortDate(inst.maturity)}) · proyectado a ${years} años reinvirtiendo a tasa similar (${annualPct.toFixed(1)}%)`;
+            note = `Fija · vence ${fmtShortDate(inst.maturity)} · reinvirtiendo a ${annualPct.toFixed(1)}% TIR`;
           } else {
-            note = `Proyectado a ${years} años a TIR actual (${annualPct.toFixed(1)}% anual USD)`;
+            note = `Fija · TIR actual ${annualPct.toFixed(1)}% anual USD`;
           }
+        } else {
+          note = `Fija · TIR actual ${annualPct.toFixed(1)}% anual USD`;
         }
-        scatterItems.push(inst);
+        scatterItems.push({ ...inst, _plotRate: annualPct });
       } else {
-        annualPct = 9.0;
-        note = `Referencia histórica de renta variable (9,0% anual en USD, no garantizado)`;
-        scatterItems.push(inst);
+        if (inst.analyst_upside_pct != null && Number(inst.analyst_count || 0) >= 3) {
+          annualPct = Math.max(-15, Math.min(28, Number(inst.analyst_upside_pct)));
+          const cappedNote = Number(inst.analyst_upside_pct) > 28 ? ` (consenso 12m +${Number(inst.analyst_upside_pct).toFixed(0)}%, tope gráfico 28%/año)` : "";
+          note = `Var. · Consenso ${inst.analyst_count} anal. 12m (${Number(inst.analyst_upside_pct) >= 0 ? "+" : ""}${Number(inst.analyst_upside_pct).toFixed(1)}%)${cappedNote}`;
+        } else if (inst.cagr_3y_pct != null) {
+          annualPct = Math.max(-15, Math.min(25, Number(inst.cagr_3y_pct)));
+          note = `Var. · Hist. real 3a ${Number(inst.cagr_3y_pct) >= 0 ? "+" : ""}${Number(inst.cagr_3y_pct).toFixed(1)}%/año (no garantizado)`;
+        } else {
+          annualPct = 9.0;
+          note = `Var. · Referencia histórica USD (no garantizado)`;
+        }
+        scatterItems.push({ ...inst, _plotRate: annualPct });
       }
 
       const eqUsd = fee.netAmount * Math.pow(1 + annualPct / 100, years);
@@ -1265,7 +1428,7 @@
         gainPct: ((eqUs10 - amountUsd) / amountUsd) * 100,
         note: `Referencia global sin riesgo USD al ${us10Yield.toFixed(2)}% anual (${years} año(s))`
       });
-      scatterItems.push(us10Inst);
+      scatterItems.push({ ...us10Inst, _plotRate: us10Yield });
     }
 
     const pfTna = Number(extras.plazo_fijo?.galicia_tna_pct || extras.plazo_fijo?.avg_tna_pct);
@@ -1329,9 +1492,9 @@
     const usdInsts = scatterItems;
     const pts = usdInsts.map((inst, idx) => {
       const r = Number(inst.risk_level || 3);
-      const t = Math.min(Number(inst.tir || 9), 22);
+      const t = Math.max(0, Math.min(Number(inst._plotRate ?? inst.tir ?? 9), 28));
       const x = padL + ((r - 1) / 4) * pW;
-      const y = padT + pH - (t / 22) * pH;
+      const y = padT + pH - (t / 28) * pH;
       return `<g>
         <circle cx="${x}" cy="${y}" r="8" fill="${COLORS[idx % COLORS.length]}"></circle>
         <text x="${x}" y="${y - 12}" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">${esc(inst.id)} (${t.toFixed(1)}%)</text>
@@ -1340,8 +1503,8 @@
     $("comp-scatter").innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;">
       <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="var(--border)" />
       <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + pH}" stroke="var(--border)" />
-      <text x="${padL - 8}" y="${padT + 8}" text-anchor="end" fill="var(--muted)" font-size="11">22%</text>
-      <text x="${padL - 8}" y="${padT + pH / 2 + 4}" text-anchor="end" fill="var(--muted)" font-size="11">11%</text>
+      <text x="${padL - 8}" y="${padT + 8}" text-anchor="end" fill="var(--muted)" font-size="11">28%</text>
+      <text x="${padL - 8}" y="${padT + pH / 2 + 4}" text-anchor="end" fill="var(--muted)" font-size="11">14%</text>
       <text x="${padL - 8}" y="${padT + pH + 4}" text-anchor="end" fill="var(--muted)" font-size="11">0%</text>
       <text x="${padL + 36}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="11">Menor riesgo</text>
       <text x="${W - padR - 40}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="11">Mayor riesgo</text>
@@ -2545,6 +2708,40 @@
       if (e.key === "Enter" && $("sim-search").value.trim()) {
         $("sim-search-results").classList.add("hidden");
         selectInstrument($("sim-search").value.trim());
+      }
+    });
+
+    // Deep AI / analytical diagnosis button
+    $("btn-deep-analyze")?.addEventListener("click", async () => {
+      const tk = state.sim.detail?.ticker || state.sim.selectedTicker;
+      const box = $("det-ai-analysis");
+      if (!tk || !box) return;
+      box.classList.remove("hidden");
+      box.innerHTML = `<div class="ai-report muted">Generando análisis claro para ${esc(tk)}...</div>`;
+      try {
+        const res = await apiFetch("/api/analyze-asset", {
+          method: "POST",
+          body: JSON.stringify({
+            ticker: tk,
+            amount_usd: state.sim.amountUsd,
+            user_profile: state.goalPlan.result?.selected_profile || ""
+          })
+        });
+        const modeTag = res.mode && res.mode !== "deterministic_free" ? "Análisis con IA en vivo" : "Análisis inteligente de mercado";
+        box.innerHTML = `
+          <div class="ai-report">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+              <strong>${esc(res.headline_es || tk)}</strong>
+              <span class="badge badge-info">${esc(modeTag)}</span>
+            </div>
+            <div>${esc(res.explanation_es || "")}</div>
+            <div class="muted"><strong>Balance riesgo / beneficio:</strong> ${esc(res.pros_cons_es || "")}</div>
+            <div><strong>Cómo pensarlo en la práctica:</strong> ${esc(res.beginner_action_es || "")}</div>
+            <div class="muted" style="font-size:11px;">${esc(res.caution_es || "")}</div>
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<div class="ai-report danger">No se pudo generar el análisis: ${esc(err.message)}</div>`;
       }
     });
 

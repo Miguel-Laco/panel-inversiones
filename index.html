@@ -315,7 +315,7 @@
               <div style="display:flex; align-items:center; gap:8px;">
                 <select id="disc-sort" class="select" style="font-size:12px; padding:5px 9px;">
                   <option value="featured">Selección equilibrada</option>
-                  <option value="tir_desc">Más rentables (mayor tasa)</option>
+                  <option value="tir_desc">Mayor potencial / tasa</option>
                   <option value="risk_asc">Menor riesgo primero</option>
                   <option value="liquidity_desc">Más operados (liquidez)</option>
                 </select>
@@ -366,21 +366,46 @@
                 <div class="kpi-value tabular" id="det-invest">—</div>
                 <div class="kpi-sub" id="det-nominals">—</div>
               </div>
-              <div class="kpi kpi-alt" data-tip="Suma total que recibirías al final del plazo (tu capital invertido más los intereses o la ganancia estimada).">
+              <div class="kpi kpi-alt" id="det-kpi-total-box" data-tip="Suma total que recibirías al final del plazo (tu capital invertido más los intereses o la ganancia estimada).">
                 <div class="kpi-label"><span id="det-total-label">Total estimado a cobrar</span> <span class="help-icon">?</span></div>
                 <div class="kpi-value tabular" id="det-total">—</div>
                 <div class="kpi-sub" id="det-horizon">—</div>
               </div>
-              <div class="kpi kpi-alt" data-tip="Lo que ganás limpio por encima de lo que pusiste, ya descontando comisiones e impuestos del broker.">
+              <div class="kpi kpi-alt" id="det-kpi-gain-box" data-tip="Lo que ganás limpio por encima de lo que pusiste, ya descontando comisiones e impuestos del broker.">
                 <div class="kpi-label"><span id="det-gain-label">Ganancia neta</span> <span class="help-icon">?</span></div>
                 <div class="kpi-value tabular success" id="det-gain">—</div>
                 <div class="kpi-sub" id="det-fee-note">—</div>
               </div>
-              <div class="kpi kpi-alt" data-tip="TIR es la tasa anual real si mantenés un bono/ON hasta el vencimiento. En acciones mostramos el RSI-14 (sobrecompra >70 / sobreventa <30).">
-                <div class="kpi-label">Tasa / Indicador clave <span class="help-icon">?</span></div>
+              <div class="kpi kpi-alt" id="det-kpi-rate-box" data-tip="TIR es la tasa anual real si mantenés un bono/ON hasta el vencimiento. En acciones mostramos indicadores de tendencia y valuación.">
+                <div class="kpi-label"><span id="det-rate-label">Tasa / Indicador clave</span> <span class="help-icon">?</span></div>
                 <div class="kpi-value tabular" id="det-rate">—</div>
                 <div class="kpi-sub" id="det-next">—</div>
               </div>
+            </div>
+
+            <div id="det-diagnosis-box" class="diag-card hidden">
+              <div class="diag-head">
+                <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                  <strong style="font-size:13px;">Diagnóstico claro</strong>
+                  <span id="diag-verdict-badge" class="badge badge-info">—</span>
+                  <span id="diag-risk-badge" class="badge badge-info">Riesgo —</span>
+                </div>
+                <button type="button" id="btn-deep-analyze" class="btn btn-sm btn-primary">Análisis profundo (IA)</button>
+              </div>
+              <div id="diag-summary" style="font-size:13px; line-height:1.5;"></div>
+              <div id="diag-signals" class="diag-signals"></div>
+              <div class="diag-grid">
+                <div class="diag-subbox">
+                  <strong class="success" style="font-size:11.5px;">Para quién sirve</strong>
+                  <div id="diag-for-who" class="muted" style="margin-top:3px;"></div>
+                </div>
+                <div class="diag-subbox">
+                  <strong class="warning" style="font-size:11.5px;">Cuándo evitarlo</strong>
+                  <div id="diag-avoid-if" class="muted" style="margin-top:3px;"></div>
+                </div>
+              </div>
+              <div id="diag-method" class="muted" style="font-size:11px;"></div>
+              <div id="det-ai-analysis" class="hidden"></div>
             </div>
 
             <div id="det-lifecycle-bar" class="hidden" style="display:flex; flex-direction:column; gap:6px;">
@@ -609,7 +634,7 @@
               <div>
                 <h2 style="margin:0; font-size:16px;">Comparador al mismo horizonte de tiempo</h2>
                 <p class="muted" style="margin:3px 0 0; font-size:12.5px;">
-                  Calculado con tu monto (<strong id="comp-amount">USD 1.000</strong>) proyectando todas las opciones exactamente al mismo plazo para compararlas de igual a igual.
+                  Calculado con tu monto (<strong id="comp-amount">USD 1.000</strong>) proyectando todas las opciones al mismo plazo. <strong>Importante:</strong> bonos/ONs usan TIR fija a vencimiento; acciones/CEDEARs muestran referencias históricas o de analistas (no garantizadas).
                 </p>
               </div>
               <div class="segmented" id="comp-horizon-group">
