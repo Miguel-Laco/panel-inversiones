@@ -221,7 +221,18 @@
   }
 
   /* ---------- API helper ---------- */
-  async function apiFetch(path, opts = {}) {
+  async function loadFreshDefaultApiBase() {
+    try {
+      const cfg = await fetch(`config.json?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.json());
+      const fresh = (cfg.apiBaseUrl || "").trim().replace(/\/$/, "");
+      if (fresh) state.defaultApiBase = fresh;
+      return fresh;
+    } catch {
+      return state.defaultApiBase || "";
+    }
+  }
+
+  async function apiFetch(path, opts = {}, _retried = false) {
     const url = `${state.apiBase}${path}`;
     const hdrs = {
       "Content-Type": "application/json",
@@ -231,11 +242,42 @@
     if (state.auth?.token && !hdrs["X-Inv-Session"]) {
       hdrs["X-Inv-Session"] = state.auth.token;
     }
-    const res = await fetch(url, {
-      ...opts,
-      headers: hdrs
-    });
-    const data = await res.json();
+
+    let res;
+    try {
+      res = await fetch(url, { ...opts, headers: hdrs });
+    } catch {
+      if (!_retried) {
+        const fresh = await loadFreshDefaultApiBase();
+        if (fresh && fresh !== state.apiBase) {
+          if (state.apiBase.includes("trycloudflare.com")) localStorage.removeItem(LS_API_URL);
+          state.apiBase = fresh;
+          return apiFetch(path, opts, true);
+        }
+      }
+      throw new Error("No se pudo conectar con el servidor en vivo (verificá conexión o túnel activo).");
+    }
+
+    if (!_retried && res.status >= 502) {
+      const fresh = await loadFreshDefaultApiBase();
+      if (fresh && fresh !== state.apiBase) {
+        if (state.apiBase.includes("trycloudflare.com")) localStorage.removeItem(LS_API_URL);
+        state.apiBase = fresh;
+        return apiFetch(path, opts, true);
+      }
+    }
+
+    const rawText = await res.text();
+    let data = null;
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      throw new Error(
+        res.status >= 500
+          ? "El túnel del servidor cambió o se está reconectando. Recargá en unos segundos."
+          : `Respuesta inválida del servidor (HTTP ${res.status}).`
+      );
+    }
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     return data;
   }
@@ -2675,13 +2717,18 @@
     updateClocksAndTimers();
     setInterval(updateClocksAndTimers, 1000);
 
-    try {
-      const cfg = await fetch("config.json", { cache: "no-store" }).then((r) => r.json());
-      state.defaultApiBase = (cfg.apiBaseUrl || "").replace(/\/$/, "");
-    } catch {
-      state.defaultApiBase = "";
+    await loadFreshDefaultApiBase();
+    let savedUrl = (localStorage.getItem(LS_API_URL) || "").trim().replace(/\/$/, "");
+    if (
+      savedUrl &&
+      state.defaultApiBase &&
+      savedUrl.includes("trycloudflare.com") &&
+      state.defaultApiBase.includes("trycloudflare.com") &&
+      savedUrl !== state.defaultApiBase
+    ) {
+      localStorage.removeItem(LS_API_URL);
+      savedUrl = "";
     }
-    const savedUrl = (localStorage.getItem(LS_API_URL) || "").trim().replace(/\/$/, "");
     state.apiBase = savedUrl || state.defaultApiBase;
 
     loadPortfolioLocal();
